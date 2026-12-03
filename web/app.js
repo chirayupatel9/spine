@@ -1573,7 +1573,9 @@ const NP = {
     if (o.artist !== undefined) $("#npArtist").textContent = o.artist;
     if (o.art !== undefined) this.cover(o.art);
     if (o.playing !== undefined) {
-      $("#npToggle").innerHTML = icon(o.playing ? "pause" : "play"); npBar.classList.toggle("on", !!o.playing);
+      const t = $("#npToggle"), label = o.playing ? "Pause" : "Play";
+      t.innerHTML = icon(o.playing ? "pause" : "play"); t.title = label; t.setAttribute("aria-label", label);
+      npBar.classList.toggle("on", !!o.playing);
       np.classList.toggle("playing", !!o.playing);   // the cover full size, the backdrop drifting
       this.spin();
     }
@@ -1588,7 +1590,7 @@ const NP = {
     $("#npVinyl .label").style.setProperty("--lc", a?.color || "#3a3632");
     const from = a?.title || Player.sp?.album || "";
     $("#npFrom").textContent = from;
-    $(".np-from span").textContent = from ? "Playing from" : "Now playing";
+    $("#npFromLine").hidden = !from;
     $("#npTracks").style.visibility = S.byId.has(Player.albumId()) ? "" : "hidden";   // its tracks: when it's on the shelf
     for (const img of [$("#npCover"), $("#npLabel")]) {
       if (art) { if (img.getAttribute("src") !== art) img.src = art; img.style.visibility = ""; }
@@ -1613,6 +1615,10 @@ const NP = {
     npBar.style.setProperty("--f", f.toFixed(4));
     this.f = f;
     $("#npPos").textContent = fmt(pos);
+    // for screen readers: a slider, in whole seconds
+    npBar.setAttribute("aria-valuemax", Math.round(dur || 0));
+    npBar.setAttribute("aria-valuenow", Math.round(pos || 0));
+    npBar.setAttribute("aria-valuetext", `${fmt(pos) || "0:00"} of ${fmt(dur) || "0:00"}`);
   },
   /* The label turns, and so does the faint grain in the grooves: that's what shows above the sleeve. */
   spin(stop = false) {
@@ -1625,6 +1631,7 @@ const NP = {
     sh.title = on ? "Shuffle is on" : "Shuffle";
     rp.classList.toggle("on", rep !== "off"); rp.classList.toggle("one", rep === "one");
     rp.title = { off: "Repeat", all: "Repeating the album", one: "Repeating this track" }[rep];
+    rp.setAttribute("aria-label", rp.title);
   },
   queue() {   // Up next: what plays after this track, from this screen's queue
     if (!this.isOpen) return;
@@ -1673,6 +1680,16 @@ npBar.addEventListener("pointerup", e => {
   NP.seeking = false; npBar.classList.remove("seeking");
   NP.f = seekAt(e);
   Player.seek(NP.f);
+});
+// with the keyboard: arrows move 5 seconds, Page Up/Down 30, Home and End to either end
+npBar.addEventListener("keydown", e => {
+  const dur = Player.cur.dur || 0;
+  if (!Player.canSeek() || !dur) return;
+  const step = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5, PageUp: 30, PageDown: -30 }[e.key];
+  const to = e.key === "Home" ? 0 : e.key === "End" ? dur - 1 : step !== undefined ? (Player.cur.pos || 0) + step : null;
+  if (to === null) return;
+  e.preventDefault(); e.stopPropagation();
+  Player.seek(clamp(to, 0, dur) / dur);
 });
 npBar.addEventListener("pointercancel", () => {
   if (!NP.seeking) return;

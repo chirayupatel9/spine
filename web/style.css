@@ -382,39 +382,38 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 #player { cursor: pointer; }
 .np {
   position: fixed; inset: 0; z-index: 15; overflow: hidden; background: var(--bg); color: var(--ink);
+  --np-ink: #f3efe9;                             /* words on the wall */
+  --np-ash: rgba(243, 239, 233, .68);            /* what's less important: 7:1 on the wall */
+  --np-rule: rgba(243, 239, 233, .12);
   --cs: min(calc(100vw - 64px), 42dvh, 420px);   /* cover size */
   --rise: calc(var(--cs) * .19);                /* how far the record rises out of the top of its sleeve */
   transform: translateY(100%); transition: transform 280ms var(--ease-out), --np-c 700ms var(--ease-in-out);
 }
 .np.in { transform: none; transition: transform 460ms var(--ease-open), --np-c 700ms var(--ease-in-out); }
 .np.dragging { transition: none; }
-/* Behind everything: the cover, blurred into a wash of its own colours (two layers, so a new cover
-   fades in over the last). While the music plays it turns and breathes very slowly. Darker at the
-   top, the bottom and the edges, so the words read on any cover. */
+/* The same dark plaster wall as the shelf, up close. The sleeve hangs on it, and the wall around the
+   sleeve is lit in the cover's own colours (.np-glow, in the stage). Everything you read stands on
+   the dark wall, never on the light, so it stays legible on any cover. */
 .np-bg {
-  position: absolute; inset: 0; pointer-events: none; overflow: hidden;
-  background: color-mix(in srgb, var(--np-c) 32%, #0c0a08);
+  position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 90% 80% at 50% 42%, #24201c 0%, #15120f 58%, #0d0b09 100%);
 }
+.np-bg::after { content: ""; position: absolute; inset: 0; background: url("/noise.png"); }   /* plaster grain */
+/* The light around the sleeve: the cover itself, blurred and faded out toward the edges, behind the
+   sleeve and its record (two layers, so a new cover fades in over the last). Dimmer while paused. */
+.np-glow {
+  position: absolute; inset: -42%; z-index: -1; pointer-events: none;
+  -webkit-mask: radial-gradient(closest-side, #000 20%, rgba(0,0,0,.5) 58%, transparent 100%);
+  mask: radial-gradient(closest-side, #000 20%, rgba(0,0,0,.5) 58%, transparent 100%);
+  transition: opacity 700ms var(--ease-in-out);
+}
+.np:not(.playing) .np-glow { opacity: .5; }
 .np-art {
-  position: absolute; left: -15%; top: -15%; width: 130%; height: 130%; object-fit: cover;
-  opacity: 0; filter: blur(60px) saturate(1.6) brightness(.62); transform: scale(1.15);
-  transition: opacity 900ms var(--ease-in-out); will-change: transform;
-  animation: np-drift 44s linear infinite; animation-play-state: paused;
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; filter: blur(56px) saturate(1.7) brightness(.8);
+  transition: opacity 900ms var(--ease-in-out);
 }
-.np-art.on { opacity: 1; }
-.np.playing .np-art { animation-play-state: running; }
-@keyframes np-drift {
-  0%, 100% { transform: scale(1.15) rotate(0deg); }
-  25% { transform: scale(1.24) rotate(5deg); }
-  50% { transform: scale(1.17) rotate(0deg); }
-  75% { transform: scale(1.24) rotate(-5deg); }
-}
-.np-bg::after {
-  content: ""; position: absolute; inset: 0;
-  background:
-    linear-gradient(180deg, rgba(0,0,0,.5), rgba(0,0,0,.12) 26%, rgba(0,0,0,.16) 68%, rgba(0,0,0,.62)),
-    radial-gradient(130% 95% at 50% 48%, transparent 52%, rgba(0,0,0,.5));
-}
+.np-art.on { opacity: .85; }
 .np-inner {
   position: relative; height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
   display: flex; flex-direction: column; align-items: center;
@@ -423,10 +422,14 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 .np-inner::-webkit-scrollbar { display: none; }
 .np-head { width: 100%; max-width: 560px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; min-height: 56px; flex: none; }
 .np-head .icon { color: var(--ink); width: 48px; height: 48px; }
+.np-head #npTracks { grid-column: 3; }   /* keeps its corner when there's no "from" line */
 .np-head .icon svg { width: 24px; height: 24px; }
-.np-from { text-align: center; min-width: 0; line-height: 1.3; }
-.np-from span { display: block; font-size: 10.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
-.np-from b { display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* where it's playing from, said plainly: "from Head Hunters" */
+.np-from {
+  grid-column: 2; margin: 0; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  font: italic 400 15px/1.3 var(--serif); color: var(--np-ash);
+}
+.np-from cite { font-style: italic; color: var(--np-ink); }
 /* Phones (and any tall screen): everything on one centre line. The cover sits in the middle with its
    record rising out of the top of the sleeve, the title under it, then the controls. */
 /* Upright, the cover and the controls are centred in the height under the header (the auto margins
@@ -434,15 +437,17 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 .np-head { margin-bottom: clamp(0px, 1.2dvh, 16px); }
 .np-stage {
   position: relative; flex: none; width: var(--cs); height: calc(var(--cs) + var(--rise)); margin: auto 0 clamp(20px, 3.6dvh, 34px);
+  isolation: isolate;   /* the glow stays behind the sleeve and its record */
   transition: scale 560ms var(--ease-open);
 }
+/* the words and the controls line up with the sleeve's edges */
 .np-body { margin-bottom: auto; }
 /* paused, the cover settles back a little: you can tell from across the room */
 .np:not(.playing) .np-stage { scale: .9; transition: scale 420ms var(--ease-out); }
 .np-cover {
   position: absolute; left: 0; top: var(--rise); z-index: 1; width: var(--cs); height: var(--cs); object-fit: cover; border-radius: 8px;
   background: var(--np-c);
-  box-shadow: 0 44px 110px -30px color-mix(in srgb, var(--np-c) 85%, transparent), 0 28px 60px -18px rgba(0,0,0,.72), 0 0 0 1px rgba(255,255,255,.08);
+  box-shadow: 0 34px 70px -22px rgba(0,0,0,.78), 0 0 0 1px rgba(255,255,255,.08);   /* the light around it is .np-glow */
   transition: translate 500ms var(--ease-open);
 }
 .np .vinyl {
@@ -450,10 +455,14 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
   transition: translate 500ms var(--ease-open);
 }
 .np.out .vinyl { translate: 0 calc(-1 * (var(--rise) + var(--cs) * .05)); }
-.np-body { width: 100%; max-width: 440px; display: flex; flex-direction: column; flex: none; }
-.np-meta { min-width: 0; margin-bottom: 10px; text-align: center; }
-#npTitle { font-family: var(--serif); font-weight: 400; font-size: clamp(24px, 6.6vw, 32px); line-height: 1.18; letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#npArtist { color: rgba(255,255,255,.62); font-size: 15.5px; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.np-body { width: var(--cs); min-width: min(100%, 300px); max-width: 100%; display: flex; flex-direction: column; flex: none; }
+/* Like the back of a sleeve: the song in the serif, its artist in the italic, set left on the sleeve's edge */
+.np-meta { min-width: 0; margin-bottom: 14px; text-align: left; }
+#npTitle {
+  margin: 0; font: 400 28px/1.12 var(--serif); font-optical-sizing: auto; letter-spacing: -.012em; color: var(--np-ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#npArtist { margin: 6px 0 0; font: italic 400 17px/1.35 var(--serif); color: var(--np-ash); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-bar { position: relative; height: 28px; cursor: pointer; touch-action: none; --f: 0; }
 .np-thumb {
   position: absolute; top: 50%; left: calc(var(--f) * 100%); width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
@@ -465,11 +474,13 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 .np-bar.seeking .np-thumb { transform: scale(1.2); }
 .np-bar.fixed { cursor: default; }
 .np-bar.fixed .np-thumb { display: none; }
-.np-times { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.np-times { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--np-ash); font-variant-numeric: tabular-nums; }
+.np-bar:focus-visible { outline: 2px solid var(--np-accent, #fff); outline-offset: 6px; border-radius: 4px; }
+.np button:focus-visible { outline: 2px solid var(--np-accent, #fff); outline-offset: 3px; }
 .np-ctrl { display: flex; align-items: center; justify-content: space-between; margin: 12px -8px 6px; }
 .np-ctrl .icon { position: relative; color: var(--ink); width: 52px; height: 52px; }
 .np-ctrl .icon svg { width: 28px; height: 28px; }
-.np-ctrl #npShuffle, .np-ctrl #npRepeat { color: var(--muted); }
+.np-ctrl #npShuffle, .np-ctrl #npRepeat { color: var(--np-ash); }
 .np-ctrl #npShuffle svg, .np-ctrl #npRepeat svg { width: 22px; height: 22px; }
 .np-ctrl #npShuffle.on, .np-ctrl #npRepeat.on { color: var(--np-accent, var(--accent)); }
 #npShuffle.on::after, #npRepeat.on::after { /* lit toggles carry a dot, as on any good player */
@@ -479,39 +490,38 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
   content: "1"; position: absolute; top: 9px; right: 8px; width: 13px; height: 13px; border-radius: 50%;
   display: grid; place-items: center; font: 700 9px/1 var(--sans); color: #111; background: var(--np-accent, var(--accent));
 }
-.np-ctrl .np-play {
-  width: 74px; height: 74px; background: #fff; color: #111;
-  box-shadow: 0 12px 30px rgba(0,0,0,.38), 0 0 48px -8px color-mix(in srgb, var(--np-accent, #fff) 50%, transparent);
-}
+.np-ctrl .np-play { width: 74px; height: 74px; background: var(--np-ink); color: #15120f; box-shadow: 0 12px 28px rgba(0,0,0,.4); }
 .np-ctrl .np-play svg { width: 30px; height: 30px; }
 /* where it's playing: tap to choose a speaker. In the accent colour when it's another speaker. */
 .np-device {
-  display: inline-flex; align-items: center; gap: 8px; align-self: center; max-width: 100%; margin-top: 12px;
-  padding: 9px 13px 9px 12px; border: 0; border-radius: 999px; background: rgba(255,255,255,.07);
-  color: var(--muted); font: 500 13px/1.2 var(--sans); cursor: pointer;
+  display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; min-height: 44px; margin-top: 14px;
+  padding: 0 14px 0 13px; border: 0; border-radius: 999px; background: rgba(255,255,255,.07);
+  color: var(--muted); font: 500 13.5px/1.2 var(--sans); cursor: pointer;
   transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
 }
 .np-device .ic { width: 18px; height: 18px; flex: none; }
 .np-device .chev { width: 14px; height: 14px; flex: none; opacity: .6; }
 .np-device span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.np-device { background: rgba(255,255,255,.09); color: rgba(255,255,255,.7); }
+.np-device { background: rgba(243,239,233,.08); color: var(--np-ash); }
 .np-device.remote { color: var(--np-accent, var(--accent)); background: color-mix(in srgb, var(--np-accent, var(--accent)) 16%, transparent); }
 .device.remote { color: var(--accent); }
-.np-next { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--line); }
-.np-next h3 { margin: 0 0 4px; font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+/* what's next, set like the track list on the back of the sleeve */
+.np-next { margin-top: 26px; padding-top: 14px; border-top: 1px solid var(--np-rule); }
+.np-next h3 { margin: 0 0 2px; font: italic 400 15px/1.3 var(--serif); color: var(--np-ash); }
 #npQueue { list-style: none; margin: 0; padding: 0; }
-#npQueue li { display: flex; align-items: center; gap: 14px; min-height: 48px; padding: 4px; border-bottom: 1px solid var(--line); cursor: pointer; font-size: 14px; }
-#npQueue .n { width: 22px; flex: none; text-align: right; color: var(--faint); font-variant-numeric: tabular-nums; }
+#npQueue li { display: flex; align-items: baseline; gap: 14px; min-height: 48px; padding: 13px 4px; border-bottom: 1px solid var(--np-rule); cursor: pointer; font: 400 16px/1.35 var(--serif); color: var(--np-ink); }
+#npQueue .n { width: 22px; flex: none; text-align: right; color: var(--np-ash); font: 400 13px/1 var(--sans); font-variant-numeric: tabular-nums; }
 #npQueue .tt { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#npQueue .d { color: var(--faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+#npQueue .d { color: var(--np-ash); font: 400 13px/1 var(--sans); font-variant-numeric: tabular-nums; }
 /* wide screens and phones on their side: the record on the left, everything else on the right */
 @media (min-width: 640px) and (min-aspect-ratio: 5/4) {
   .np { --cs: min(34vw, 60dvh, 540px); }
   /* the header's height again at the bottom, so the cover and the controls sit on the screen's centre line */
   .np-inner { display: grid; grid-template-columns: auto minmax(300px, 420px); grid-template-rows: auto minmax(0, 1fr); column-gap: clamp(40px, 6vw, 110px); justify-content: center; align-items: center; overflow: hidden;
     padding-bottom: calc(max(24px, env(safe-area-inset-bottom)) + 56px); }
-  #npTitle { font-size: clamp(28px, 2.3vw, 38px); }
-  #npArtist { font-size: 17px; }
+  #npTitle { font-size: clamp(32px, 2.8vw, 48px); }
+  #npArtist { font-size: 19px; }
+  .np-body { width: auto; }
   .np-head { grid-column: 1 / -1; max-width: none; margin-bottom: 0; }
   /* side by side, the record slides out to the right instead, where there's room */
   .np-stage { width: calc(var(--cs) * 1.25); height: var(--cs); margin: 0; }
@@ -592,6 +602,7 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
   .np { transform: none; opacity: 0; transition: opacity 200ms var(--ease-out); }
   .np.in { transform: none; opacity: 1; transition: opacity 200ms var(--ease-out); }
   .np-cover, .np .vinyl { transition: none; }
+  .np-stage, .np:not(.playing) .np-stage { transition: none; }   /* paused still settles back, without the movement */
 }
 
 /* ------------------------------------------------ phones: the shelf turns 90 degrees

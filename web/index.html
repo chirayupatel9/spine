@@ -110,31 +110,33 @@
 
   <!-- now playing: tap (or swipe up) the player bar; swipe down or the chevron to close -->
   <section id="nowPlaying" class="np" hidden aria-label="Now playing">
-    <div class="np-bg" aria-hidden="true"><img class="np-art" alt=""><img class="np-art" alt=""></div>
+    <div class="np-bg" aria-hidden="true"></div>
     <div class="np-inner">
       <header class="np-head np-grab">
-        <button class="icon" id="npClose" title="Close"><svg><use href="#i-down"/></svg></button>
-        <div class="np-from"><span>Playing from</span><b id="npFrom"></b></div>
-        <button class="icon" id="npTracks" title="Album and tracks"><svg><use href="#i-list"/></svg></button>
+        <button class="icon" id="npClose" title="Close" aria-label="Close the player"><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+        <p class="np-from" id="npFromLine" hidden>from <cite id="npFrom"></cite></p>
+        <button class="icon" id="npTracks" title="Album and tracks" aria-label="Album and tracks"><svg aria-hidden="true"><use href="#i-list"/></svg></button>
       </header>
       <div class="np-stage np-grab" id="npStage">
+        <!-- the wall around the sleeve, lit in the cover's own colours -->
+        <div class="np-glow" aria-hidden="true"><img class="np-art" alt=""><img class="np-art" alt=""></div>
         <div class="vinyl" id="npVinyl"><span class="grain"></span><span class="label"><img alt="" id="npLabel"></span><span class="sheen"></span></div>
         <img id="npCover" class="np-cover" alt="">
       </div>
       <div class="np-body">
-        <div class="np-meta"><div id="npTitle"></div><div id="npArtist"></div></div>
+        <div class="np-meta"><h2 id="npTitle"></h2><p id="npArtist"></p></div>
         <div class="np-seek">
-          <div class="np-bar wave" id="npBar"><i class="wave-rest"></i><span class="wave-done"><i class="wave-flat"></i><i class="wave-amp"><i class="wave-line"></i></i></span><div class="np-thumb" id="npThumb"></div></div>
-          <div class="np-times"><span id="npPos">0:00</span><span id="npDur">0:00</span></div>
+          <div class="np-bar wave" id="npBar" role="slider" tabindex="0" aria-label="Position in the track" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"><i class="wave-rest"></i><span class="wave-done"><i class="wave-flat"></i><i class="wave-amp"><i class="wave-line"></i></i></span><div class="np-thumb" id="npThumb"></div></div>
+          <div class="np-times" aria-hidden="true"><span id="npPos">0:00</span><span id="npDur">0:00</span></div>
         </div>
         <div class="np-ctrl">
-          <button class="icon" id="npShuffle" title="Shuffle"><svg><use href="#i-shuffle"/></svg></button>
-          <button class="icon" id="npPrev" title="Previous"><svg><use href="#i-prev"/></svg></button>
-          <button class="icon np-play" id="npToggle" title="Play/pause"><svg><use href="#i-pause"/></svg></button>
-          <button class="icon" id="npNext" title="Next"><svg><use href="#i-next"/></svg></button>
-          <button class="icon" id="npRepeat" title="Repeat"><svg><use href="#i-repeat"/></svg></button>
+          <button class="icon" id="npShuffle" title="Shuffle" aria-label="Shuffle" aria-pressed="false"><svg aria-hidden="true"><use href="#i-shuffle"/></svg></button>
+          <button class="icon" id="npPrev" title="Previous" aria-label="Previous track"><svg aria-hidden="true"><use href="#i-prev"/></svg></button>
+          <button class="icon np-play" id="npToggle" title="Pause" aria-label="Pause"><svg aria-hidden="true"><use href="#i-pause"/></svg></button>
+          <button class="icon" id="npNext" title="Next" aria-label="Next track"><svg aria-hidden="true"><use href="#i-next"/></svg></button>
+          <button class="icon" id="npRepeat" title="Repeat" aria-label="Repeat"><svg aria-hidden="true"><use href="#i-repeat"/></svg></button>
         </div>
-        <button class="np-device" id="npDevice" title="Choose a speaker"><svg class="ic"><use href="#i-speaker"/></svg><span id="npDeviceName"></span><svg class="chev"><use href="#i-down"/></svg></button>
+        <button class="np-device" id="npDevice" title="Choose a speaker"><svg class="ic" aria-hidden="true"><use href="#i-speaker"/></svg><span id="npDeviceName"></span><svg class="chev" aria-hidden="true"><use href="#i-down"/></svg></button>
         <div class="np-next" id="npNextWrap"><h3>Up next</h3><ol id="npQueue"></ol></div>
       </div>
     </div>
