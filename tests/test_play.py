@@ -27,9 +27,10 @@ class Answer:
 class FakePlay:
     """Edits, uploads and tracks, as the Play Developer API answers them."""
 
-    def __init__(self, held=False, refuse_track=None):
+    def __init__(self, held=False, refuse_track=None, draft_app=False):
         self.held = held                  # Play Console has changes that weren't sent for review
         self.refuse_track = refuse_track
+        self.draft_app = draft_app        # never published: outside internal testing, drafts only
         self.edits, self.committed, self.deleted, self.tracks, self.uploads = 0, [], [], {}, []
 
     def post(self, url, params=None, data=None, **kw):
@@ -53,6 +54,8 @@ class FakePlay:
         track = url.rsplit("/", 1)[1]
         if track == self.refuse_track:
             return Answer(403, {"error": {"message": "The caller does not have permission"}})
+        if self.draft_app and track != "internal" and json["releases"][0]["status"] != "draft":
+            return Answer(400, {"error": {"message": "Only releases with status draft may be created on draft app."}})
         self.tracks[track] = json
         return Answer(body=json)
 
@@ -70,9 +73,9 @@ def bundle(tmp_path):
 
 def test_a_release_goes_to_internal_testing_and_then_to_closed_testing(bundle):
     play = FakePlay()
-    code, went_out = publish.publish(play, "dev.x", bundle, "internal", "37 · A change")
-    assert (code, went_out) == (37, True)
-    assert publish.promote(play, "dev.x", code, "alpha", "37 · A change") is True
+    code, state = publish.publish(play, "dev.x", bundle, "internal", "37 · A change")
+    assert (code, state) == (37, "out")
+    assert publish.promote(play, "dev.x", code, "alpha", "37 · A change") == "out"
     for track in ("internal", "alpha"):
         assert play.tracks[track]["releases"] == [{"versionCodes": ["37"], "status": "completed", "name": "37 · A change"}]
     assert play.committed == ["e1", "e2"] and play.deleted == []
@@ -80,8 +83,19 @@ def test_a_release_goes_to_internal_testing_and_then_to_closed_testing(bundle):
 
 def test_with_changes_waiting_in_play_console_a_release_waits_with_them(bundle):
     play = FakePlay(held=True)
-    assert publish.publish(play, "dev.x", bundle) == (37, False)
+    assert publish.publish(play, "dev.x", bundle) == (37, "waiting")
     assert play.committed == ["e1"]
+
+
+def test_until_the_app_is_published_closed_testing_gets_a_draft_release(bundle):
+    """Play only takes draft releases outside internal testing for an app that was never published;
+    the first one is rolled out from Play Console."""
+    play = FakePlay(draft_app=True)
+    code, state = publish.publish(play, "dev.x", bundle)
+    assert state == "out" and play.tracks["internal"]["releases"][0]["status"] == "completed"
+    assert publish.promote(play, "dev.x", code, "alpha") == "draft"
+    assert play.tracks["alpha"]["releases"] == [{"versionCodes": ["37"], "status": "draft"}]
+    assert "roll the release out in Play Console" in publish._said(code, "dev.x", "alpha", "draft")
 
 
 def test_a_refused_release_leaves_play_as_it_was(bundle):
@@ -89,6 +103,7 @@ def test_a_refused_release_leaves_play_as_it_was(bundle):
     code, _ = publish.publish(play, "dev.x", bundle)
     with pytest.raises(publish.PlayError, match="403"):
         publish.promote(play, "dev.x", code, "alpha")
+    assert play.tracks == {"internal": play.tracks["internal"]}
     assert play.committed == ["e1"] and play.deleted[-1].endswith("/edits/e2")
 
 

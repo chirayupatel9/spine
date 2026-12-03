@@ -14,7 +14,9 @@ Users and permissions (README, "Android app").
 import argparse
 import json
 import os
+import re
 import sys
+from urllib.parse import urlparse
 
 APPS = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications"
 UPLOADS = "https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications"
@@ -30,12 +32,25 @@ def _ok(r):
             msg = r.json()["error"]["message"]
         except Exception:
             msg = r.text[:500]
-        raise PlayError(f"Google Play said {r.status_code}: {msg}")
+        raise PlayError(f"Google Play said {r.status_code}{_to(r)}: {msg}")
     return r
 
 
-def _release(code: int, name: str | None) -> dict:
-    release = {"versionCodes": [str(code)], "status": "completed"}
+def _to(r) -> str:
+    """Which call Play refused, e.g. " to PUT edits/.../listings/en-US"."""
+    req = getattr(r, "request", None)
+    if req is None:
+        return ""
+    path = re.sub(r"^.*/applications/[^/]+/?", "", urlparse(req.url).path)
+    return f" to {req.method} " + re.sub(r"edits/[^/:]+", "edits/...", path or "(the app)")
+
+
+# Play's answer when a release outside internal testing is for an app that was never published.
+DRAFT_APP = "Only releases with status draft may be created on draft app"
+
+
+def _release(code: int, name: str | None, status: str = "completed") -> dict:
+    release = {"versionCodes": [str(code)], "status": status}
     if name:
         release["name"] = name[:50]   # shown in Play Console only
     return release
@@ -69,9 +84,9 @@ def _edit(session, app: str, work) -> bool:
         raise
 
 
-def publish(session, package: str, bundle: str, track: str = "internal", name: str | None = None) -> tuple[int, bool]:
+def publish(session, package: str, bundle: str, track: str = "internal", name: str | None = None) -> tuple[int, str]:
     """Upload `bundle` and release it to everyone on `track`, in one edit. Returns the release's
-    version code, and whether it went out straight away (see _commit)."""
+    version code, and "out" if it went out straight away or "waiting" (see _commit)."""
     app = f"{APPS}/{package}"
     code = 0
 
@@ -88,16 +103,27 @@ def publish(session, package: str, bundle: str, track: str = "internal", name: s
         code = int(sent.json()["versionCode"])
         _ok(session.put(f"{app}/edits/{edit}/tracks/{track}", json={"track": track, "releases": [_release(code, name)]}, timeout=60))
 
-    went_out = _edit(session, app, work)
-    return code, went_out
+    state = "out" if _edit(session, app, work) else "waiting"   # sets code
+    return code, state
 
 
-def promote(session, package: str, code: int, track: str, name: str | None = None) -> bool:
-    """Release version `code`, already uploaded, on `track` too: closed testing, say. Returns whether
-    it went out (to Google's review, for closed testing) straight away."""
+def promote(session, package: str, code: int, track: str, name: str | None = None) -> str:
+    """Release version `code`, already uploaded, on `track` too: closed testing, say. Returns "out"
+    (to Google's review, for closed testing), "waiting" (see _commit), or "draft": until the app is
+    first published, Play only takes draft releases outside internal testing, which are rolled out
+    from Play Console."""
     app = f"{APPS}/{package}"
-    return _edit(session, app, lambda edit: _ok(session.put(
-        f"{app}/edits/{edit}/tracks/{track}", json={"track": track, "releases": [_release(code, name)]}, timeout=60)))
+
+    def put(status):
+        return lambda edit: _ok(session.put(f"{app}/edits/{edit}/tracks/{track}",
+                                            json={"track": track, "releases": [_release(code, name, status)]}, timeout=60))
+    try:
+        return "out" if _edit(session, app, put("completed")) else "waiting"
+    except PlayError as e:
+        if DRAFT_APP not in str(e):
+            raise
+    _edit(session, app, put("draft"))
+    return "draft"
 
 
 def main() -> int:
@@ -126,11 +152,11 @@ def main() -> int:
               "(a service account's JSON key).", file=sys.stderr)
         return 2
     try:
-        code, went_out = publish(session, a.package, a.bundle, a.track, a.name)
+        code, state = publish(session, a.package, a.bundle, a.track, a.name)
     except PlayError as e:
         print(e, file=sys.stderr)
         return 1
-    print(_said(code, a.package, a.track, went_out))
+    print(_said(code, a.package, a.track, state))
     failed = False
     for track in a.also:
         try:
@@ -141,9 +167,12 @@ def main() -> int:
     return 3 if failed else 0
 
 
-def _said(code: int, package: str, track: str, went_out: bool) -> str:
-    if went_out:
+def _said(code: int, package: str, track: str, state: str) -> str:
+    if state == "out":
         return f"Version {code} of {package} is out on the {track} track (closed and open tracks: once Google has reviewed it)."
+    if state == "draft":
+        return (f"Version {code} of {package} is a draft on the {track} track: the app hasn't been published yet, so "
+                "roll the release out in Play Console (the track's Edit release), then Send for review.")
     return (f"Version {code} of {package} is on the {track} track, waiting with other changes in Play Console: "
             "select Send for review in Publishing overview.")
 
