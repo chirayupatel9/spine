@@ -11,3 +11,6 @@ __pycache__/
 # Deployment files: tunnel secret and machine-specific Compose settings
 /tunnel/
 /docker-compose.override.yml
+
+# skills installed with `npx skills add` (restore with `npx skills install`; skills-lock.json pins them)
+.claude/skills/
