@@ -429,10 +429,14 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 .np-from b { display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Phones (and any tall screen): everything on one centre line. The cover sits in the middle with its
    record rising out of the top of the sleeve, the title under it, then the controls. */
+/* Upright, the cover and the controls are centred in the height under the header (the auto margins
+   share out the room left over; with a long "Up next" there's none, and it scrolls as usual). */
+.np-head { margin-bottom: clamp(0px, 1.2dvh, 16px); }
 .np-stage {
-  position: relative; flex: none; width: var(--cs); height: calc(var(--cs) + var(--rise)); margin: clamp(0px, 1.2dvh, 16px) 0 clamp(20px, 3.6dvh, 34px);
+  position: relative; flex: none; width: var(--cs); height: calc(var(--cs) + var(--rise)); margin: auto 0 clamp(20px, 3.6dvh, 34px);
   transition: scale 560ms var(--ease-open);
 }
+.np-body { margin-bottom: auto; }
 /* paused, the cover settles back a little: you can tell from across the room */
 .np:not(.playing) .np-stage { scale: .9; transition: scale 420ms var(--ease-out); }
 .np-cover {
@@ -508,14 +512,14 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
     padding-bottom: calc(max(24px, env(safe-area-inset-bottom)) + 56px); }
   #npTitle { font-size: clamp(28px, 2.3vw, 38px); }
   #npArtist { font-size: 17px; }
-  .np-head { grid-column: 1 / -1; max-width: none; }
+  .np-head { grid-column: 1 / -1; max-width: none; margin-bottom: 0; }
   /* side by side, the record slides out to the right instead, where there's room */
   .np-stage { width: calc(var(--cs) * 1.25); height: var(--cs); margin: 0; }
   .np-cover { top: 0; translate: calc(var(--cs) * .125) 0; }
   .np .vinyl { left: calc(var(--cs) * .03); top: calc(var(--cs) * .03); width: calc(var(--cs) * .94); height: calc(var(--cs) * .94); translate: calc(var(--cs) * .125) 0; }
   .np.out .np-cover { translate: 0 0; }
   .np.out .vinyl { translate: calc(var(--cs) * .25) 0; }
-  .np-body { max-height: 100%; overflow-y: auto; scrollbar-width: none; padding: 8px 0; }
+  .np-body { max-height: 100%; overflow-y: auto; scrollbar-width: none; padding: 8px 0; margin: 0; }   /* the grid centres it */
   .np-body::-webkit-scrollbar { display: none; }
   #npQueue { max-height: calc(var(--cs) * .42); overflow-y: auto; scrollbar-width: none; }   /* the controls stay level with the cover */
   #npQueue::-webkit-scrollbar { display: none; }
