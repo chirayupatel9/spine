@@ -17,7 +17,8 @@ if ! grep -q '^REVIEW_PASSWORD=.' .env; then
 fi
 grep '^REVIEW_PASSWORD=' .env | cut -d= -f2-
 '@
-$password = (($remote -replace "`r", "") | ssh bad-omen bash -s) | Select-Object -Last 1
+# PowerShell ends what it pipes to ssh with a Windows line break; tr drops the \r bash would choke on.
+$password = (($remote -replace "`r", "") | ssh bad-omen "tr -d '\r' | bash -s") | Select-Object -Last 1
 if (-not $password -or $password.Length -lt 12) { throw "Couldn't read the review password from bad-omen" }
 Set-Clipboard -Value $password.Trim()
 "The review password is on your clipboard. Paste it into the Password box in Play Console."
