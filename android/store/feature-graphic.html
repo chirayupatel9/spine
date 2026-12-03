@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- Google Play feature graphic, 1024×500. Render: msedge --headless=new --window-size=1024,500
+     --screenshot=feature-graphic.png --virtual-time-budget=6000 file:///…/feature-graphic.html -->
+<html lang="en"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&display=block" rel="stylesheet">
+<style>
+  html, body { margin: 0; width: 1024px; height: 500px; overflow: hidden; }
+  body {
+    position: relative; font-family: Newsreader, Georgia, serif; color: #f3efe9;
+    background: radial-gradient(ellipse 85% 90% at 62% 44%, #26211c 0%, #16130f 56%, #0c0a08 100%);
+  }
+  body::after { content: ""; position: absolute; inset: 0; background: url("../../web/noise.png"); pointer-events: none; }
+  /* the wall lit around the pulled-out album, in its colours */
+  .light {
+    position: absolute; left: 520px; top: 40px; width: 520px; height: 460px; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(84,144,184,.55), rgba(216,165,65,.18) 55%, transparent 100%);
+    filter: blur(18px);
+  }
+  .words { position: absolute; left: 76px; top: 150px; width: 400px; }
+  h1 { margin: 0; font-weight: 400; font-size: 78px; line-height: .98; letter-spacing: -.018em; font-optical-sizing: auto; }
+  p { margin: 20px 0 0; max-width: 330px; font-style: italic; font-size: 25px; line-height: 1.3; color: rgba(243,239,233,.7); text-wrap: balance; }
+  /* the shelf: spines in the icon's colours, standing on a ledge */
+  .shelf { position: absolute; left: 470px; right: 0; bottom: 92px; height: 300px; display: flex; align-items: flex-end; gap: 5px; }
+  .s { width: var(--w); height: var(--h); background: var(--c); border-radius: 2px 2px 0 0; box-shadow: inset -3px 0 0 rgba(0,0,0,.18), inset 2px 0 0 rgba(255,255,255,.06); flex: none; }
+  .ledge { position: absolute; left: 448px; right: -10px; bottom: 80px; height: 12px; background: linear-gradient(#5b5e66, #3e4047); border-radius: 2px; box-shadow: 0 10px 24px rgba(0,0,0,.6); }
+  /* the album pulled out: its sleeve, and the record sliding out of it */
+  .out { position: relative; width: 300px; height: 248px; flex: none; margin: 0 6px; }
+  .sleeve {
+    position: absolute; left: 0; bottom: 0; width: 248px; height: 248px; border-radius: 3px; z-index: 1;
+    background: radial-gradient(circle at 30% 28%, #6aa3c7 0%, #3d6f8e 46%, #24475c 100%);
+    box-shadow: 0 24px 50px -12px rgba(0,0,0,.75), 0 0 0 1px rgba(255,255,255,.07);
+  }
+  .sleeve::before { /* a plain mark on the sleeve: a ring, like a record's edge printed on the cover */
+    content: ""; position: absolute; left: 34px; top: 34px; width: 180px; height: 180px; border-radius: 50%;
+    border: 2px solid rgba(243,239,233,.55);
+  }
+  .sleeve::after { content: ""; position: absolute; left: 112px; top: 112px; width: 24px; height: 24px; border-radius: 50%; background: #d8a541; }
+  .vinyl {
+    position: absolute; left: 64px; bottom: 10px; width: 228px; height: 228px; border-radius: 50%;
+    background:
+      radial-gradient(circle, #d8a541 0 15%, #0b0b0b 15.5% 16%, transparent 16.5%),
+      radial-gradient(circle, transparent 0 35%, rgba(255,255,255,.05) 35.6%, transparent 37%, transparent 52%, rgba(255,255,255,.035) 52.6%, transparent 53.6%, transparent 68%, rgba(255,255,255,.035) 68.6%, transparent 69.6%, transparent 95%, rgba(255,255,255,.08) 96.4%, rgba(0,0,0,.55) 98.6%),
+      repeating-radial-gradient(circle, rgba(255,255,255,.03) 0 1px, transparent 1px 3px),
+      radial-gradient(circle, #1d1c1b, #0b0b0b 72%, #151515);
+    box-shadow: 0 16px 36px rgba(0,0,0,.6);
+  }
+  .vinyl::after { content: ""; position: absolute; left: 50%; top: 50%; width: 3.6%; height: 3.6%; transform: translate(-50%, -50%); border-radius: 50%; background: #0c0a08; }
+  .vinyl::before { /* light on the grooves */
+    content: ""; position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 210deg, transparent 0 6%, rgba(255,255,255,.12) 12%, transparent 19% 50%, rgba(255,255,255,.08) 62%, transparent 70%);
+    -webkit-mask: radial-gradient(circle, transparent 35%, #000 36%); mask: radial-gradient(circle, transparent 35%, #000 36%);
+  }
+</style></head>
+<body>
+  <div class="light"></div>
+  <div class="words">
+    <h1>Album<br>Viewer</h1>
+    <p>Your albums as a row of spines on the wall.</p>
+  </div>
+  <div class="ledge"></div>
+  <div class="shelf">
+    <i class="s" style="--w:24px;--h:236px;--c:#c8583f"></i>
+    <i class="s" style="--w:18px;--h:262px;--c:#e8e0d4"></i>
+    <i class="s" style="--w:30px;--h:248px;--c:#5a8a5e"></i>
+    <i class="s" style="--w:20px;--h:270px;--c:#d8a541"></i>
+    <div class="out"><div class="vinyl"></div><div class="sleeve"></div></div>
+    <i class="s" style="--w:26px;--h:258px;--c:#8e3b2e"></i>
+    <i class="s" style="--w:16px;--h:240px;--c:#e8e0d4"></i>
+    <i class="s" style="--w:28px;--h:266px;--c:#2f5a73"></i>
+    <i class="s" style="--w:22px;--h:250px;--c:#c8583f"></i>
+    <i class="s" style="--w:30px;--h:262px;--c:#d8a541"></i>
+    <i class="s" style="--w:18px;--h:244px;--c:#5a8a5e"></i>
+  </div>
+</body></html>
