@@ -222,6 +222,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         e.message ?: "Couldn't reach the server"
     }
 
+    /** Delete this account and everything the server keeps for it (Settings → Delete account), then
+     *  leave this device signed out, as after signing out. */
+    fun deleteAccount() = viewModelScope.launch {
+        try { api.deleteAccount() } catch (e: IOException) { handle(e); return@launch }
+        signOut().join()
+        authError = "Your account is deleted"
+    }
+
     fun signOut() = viewModelScope.launch {
         controller?.run { stop(); clearMediaItems() }
         api.signOut()

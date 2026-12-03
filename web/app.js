@@ -1976,7 +1976,17 @@ function renderAccount() {
   $("#meDetail").textContent = [me.email, me.google ? "Google" : me.spotify_id ? "Spotify" : "", me.admin ? "runs this server" : ""]
     .filter(Boolean).join(" · ");
   if (me.picture) $("#meAvatar").src = me.picture; else $("#meAvatar").removeAttribute("src");
+  $("#deleteRow").hidden = !!me.admin;   // the account that runs the server stays
 }
+$("#deleteAccount").onclick = async () => {
+  if (!confirm("Delete your Album Viewer account? This deletes your account, your shelf and its order, and your Spotify and YouTube connections, everywhere. It can't be undone.")) return;
+  try {
+    await api("/api/me", { method: "DELETE" });
+    if (Player.mode) Player.stop();
+    await dataCache.clear();
+    location.href = "/login";
+  } catch (err) { toast(err.message, 5000); }
+};
 
 function renderEmpty() {
   const admin = S.me?.admin, sp = S.status?.spotify, yt = S.status?.youtube;

@@ -151,6 +151,16 @@ fun SettingsSheet(vm: AppViewModel) {
                     }
                     GhostButton("Sign out") { vm.signOut() }
                 }
+                if (me?.admin != true) {   // the account that runs the server stays
+                    var sure by remember { mutableStateOf(false) }
+                    GhostButton(if (sure) "Tap again to delete your account" else "Delete account", Modifier.padding(top = 12.dp)) {
+                        if (sure) vm.deleteAccount() else sure = true   // a second tap: it can't be undone
+                    }
+                    Text(
+                        "Deletes your account, your shelf and your Spotify and YouTube connections, everywhere. It can't be undone.",
+                        color = Palette.Faint, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
             }
             val sp = me?.spotify ?: vm.status?.spotify
             Section("Spotify") {

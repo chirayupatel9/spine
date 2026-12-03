@@ -86,7 +86,7 @@ OPEN_PATHS = frozenset({
     "/login", "/healthz", "/manifest.webmanifest", "/.well-known/assetlinks.json",
     "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png",
     "/auth/google/login", "/auth/google/callback", "/auth/spotify/login", "/auth/spotify/callback", "/auth/app/exchange",
-    "/auth/spotify/start", "/auth/youtube/start", "/privacy", "/terms",
+    "/auth/spotify/start", "/auth/youtube/start", "/privacy", "/terms", "/delete-account",
 })
 # Caching. Cloudflare (or any shared cache) must never keep anything behind sign-in, nor a sign-in
 # redirect: a cached redirect for /app.js would break the app for everyone. Signed-in responses are
@@ -256,15 +256,35 @@ Service</a> (see <a href=/terms>Terms</a>).</p>
 <p>In a database on the server that runs Album Viewer. It isn't sold, shared or used for anything else.
 One cookie keeps you signed in.</p>
 <h2>Removing it</h2>
-<p>Disconnecting Spotify or YouTube in Settings deletes its token and takes its albums off your shelf. To delete
-your account, or with any question, ask the person who runs this server: their email address is on Google's
-sign-in screen for Album Viewer.</p>
+<p>Disconnecting Spotify or YouTube in Settings deletes its token and takes its albums off your shelf.
+<b>Delete account</b> in Settings deletes your account and everything Album Viewer keeps about you, straight away
+(see <a href=/delete-account>deleting your account</a>). With any question, write to the email address on Album
+Viewer's Google Play page, or on Google's sign-in screen for it.</p>
 <h2>Google</h2>
 <p>Album Viewer's use and transfer of information received from Google APIs adheres to the
 <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
 including the Limited Use requirements.</p>
 <p><a href=/terms>Terms</a> · <a href=/>Back to Album Viewer</a></p>
 </main></body></html>"""
+
+# How to delete an account: Google Play asks for a public page that says (Data safety, account deletion).
+DELETE_HTML = (PRIVACY_HTML.split("<main>")[0].replace("Privacy · Album Viewer", "Delete your account · Album Viewer") + """<main>
+<h1>ALBUM VIEWER</h1><p class=date>Deleting your account</p>
+<p>You can delete your Album Viewer account yourself, in the app or on the website:</p>
+<ol>
+<li>Sign in at <a href=/>music.chirayupatel.dev</a>, or open the Album Viewer app.</li>
+<li>Open <b>Settings</b>.</li>
+<li>Under <b>Account</b>, choose <b>Delete account</b>, and confirm.</li>
+</ol>
+<h2>What's deleted</h2>
+<p>Everything Album Viewer keeps about you, straight away: your account (name, email address and picture), your
+sign-ins on every device, your shelf, its order and the albums you hid, and your Spotify and YouTube connections.
+Album Viewer also takes back its access to your YouTube at Google. Nothing is kept afterwards.</p>
+<p>Music on your own computer or phone was never uploaded, so there's nothing to delete for it.</p>
+<h2>Can't sign in?</h2>
+<p>Write to the email address on Album Viewer's Google Play page and ask for your account to be deleted.</p>
+<p><a href=/privacy>Privacy</a> · <a href=/>Back to Album Viewer</a></p>
+</main></body></html>""")
 
 # The terms YouTube asks for (developers.google.com/youtube/terms/developer-policies, III.A.1).
 TERMS_HTML = (PRIVACY_HTML.split("<main>")[0].replace("Privacy · Album Viewer", "Terms · Album Viewer") + """<main>
@@ -319,6 +339,11 @@ def privacy_page():
 @app.get("/terms", include_in_schema=False)
 def terms_page():
     return HTMLResponse(TERMS_HTML)
+
+
+@app.get("/delete-account", include_in_schema=False)
+def delete_account_page():
+    return HTMLResponse(DELETE_HTML)
 
 
 @app.post("/login", include_in_schema=False)
@@ -457,6 +482,21 @@ def whoami(request: Request):
     return {**users.public(u), "spotify": {"configured": spotify.configured(), "connected": spotify.connected(u["id"])},
             "youtube": {"configured": youtube.configured(), "connected": youtube.connected(u["id"])},
             "device_hidden": hidden}
+
+
+@app.delete("/api/me")
+def delete_account(request: Request):
+    """Delete the signed-in account and everything kept for it (Settings → Delete account)."""
+    u = _user(request)
+    if u["admin"]:
+        raise HTTPException(400, "The account that runs this server can't be deleted from here.")
+    youtube.disconnect(u["id"])   # takes back the YouTube access at Google, then deletes what came from it
+    users.delete(u["id"])
+    spotify.prune()
+    youtube.prune()
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(COOKIE)
+    return r
 
 
 @app.get("/healthz", include_in_schema=False)

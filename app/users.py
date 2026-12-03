@@ -127,6 +127,17 @@ def set_spotify_id(uid: int, sid: str) -> None:
             c.execute("UPDATE users SET spotify_id=? WHERE id=? AND spotify_id IS NULL", (sid, uid))
 
 
+def delete(uid: int) -> None:
+    """Delete an account and everything kept for it: its sign-ins, its shelf, its order and hidden
+    albums, and its Spotify and YouTube tokens. (main.py revokes YouTube's access at Google first.)
+    Albums no one else has on their shelf are pruned by spotify.prune() and youtube.prune()."""
+    with db.tx() as c:
+        for table in ("sessions", "app_codes", "oauth_flows", "shelf", "hidden", "spotify_auth", "youtube_auth"):
+            c.execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
+        c.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"order:{uid}", f"yt:sync:{uid}"))
+        c.execute("DELETE FROM users WHERE id=?", (uid,))
+
+
 # ---------------------------------------------------------------- sessions
 
 def new_session(uid: int) -> str:

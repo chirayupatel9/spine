@@ -317,3 +317,27 @@ def test_youtube_frames_become_square_covers():
     assert r > 150 and g < 90                           # no black bars left
     plain = Image.open(io.BytesIO(artwork.square_crop(png_bytes(size=64))))
     assert plain.size == (64, 64)
+
+
+def test_deleting_an_account_removes_everything_kept_for_it(main, fake_google, fake_youtube, signed_in):
+    from app import db
+    c = google_client(main, fake_google, "g-del1", "del1@example.com")
+    connect(main, c, code="del")
+    uid = c.get("/api/me").json()["id"]
+    c.put("/api/order", json={"ids": ["yt_PLmine000001"]})
+    c.patch("/api/albums/yt_PLmine000001", json={"hidden": True})
+    r = c.delete("/api/me")
+    assert r.status_code == 200 and "av_session" in r.headers.get("set-cookie", "")
+    assert ("https://oauth2.googleapis.com/revoke", {"token": "rt-del"}) in fake_youtube["revoked"]
+    for table in ("users", "sessions", "shelf", "hidden", "youtube_auth", "spotify_auth"):
+        col = "id" if table == "users" else "user_id"
+        assert db.one(f"SELECT 1 AS x FROM {table} WHERE {col}=?", (uid,)) is None, table
+    assert db.kv_get(f"order:{uid}") is None
+    assert c.get("/api/me").status_code == 401                       # signed out everywhere
+    assert signed_in.delete("/api/me").status_code == 400           # the server's own account stays
+
+
+def test_the_delete_account_page_is_public(client):
+    r = client.get("/delete-account")
+    assert r.status_code == 200 and "Delete account" in r.text and "Settings" in r.text
+    assert "/delete-account" in client.get("/privacy").text

@@ -234,6 +234,11 @@ class Api(context: Context) {
         }
     }
 
+    /** Delete the signed-in account and everything the server keeps for it. */
+    suspend fun deleteAccount() = withContext(Dispatchers.IO) {
+        client.newCall(Request.Builder().url(url("/api/me")).delete().build()).execute().use { r -> check(r) }
+    }
+
     suspend fun signOut() = withContext(Dispatchers.IO) {
         runCatching { noRedirects.newCall(Request.Builder().url(url("/logout")).post(FormBody.Builder().build()).build()).execute().close() }
         jar.clear()
