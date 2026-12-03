@@ -34,12 +34,49 @@ def _ok(r):
     return r
 
 
-def publish(session, package: str, bundle: str, track: str = "internal", name: str | None = None) -> int:
-    """Upload `bundle` and release it to everyone on `track`, in one edit: if anything fails the
-    edit is thrown away and Play is left as it was. Returns the release's version code."""
-    app = f"{APPS}/{package}"
+def _release(code: int, name: str | None) -> dict:
+    release = {"versionCodes": [str(code)], "status": "completed"}
+    if name:
+        release["name"] = name[:50]   # shown in Play Console only
+    return release
+
+
+def _commit(session, app: str, edit: str) -> bool:
+    """Commit the edit. True if it went out (or to Google's review) straight away. While Play Console
+    holds changes that haven't been sent for review, Play only takes an edit that waits with them
+    (changesNotSentForReview): then it's False, and the edit goes out with the rest when someone
+    selects "Send for review" in Publishing overview."""
+    r = session.post(f"{app}/edits/{edit}:commit", timeout=300)
+    if r.status_code == 400 and "changesNotSentForReview" in r.text:
+        _ok(session.post(f"{app}/edits/{edit}:commit", params={"changesNotSentForReview": "true"}, timeout=300))
+        return False
+    _ok(r)
+    return True
+
+
+def _edit(session, app: str, work) -> bool:
+    """Run `work(edit)` in a new edit and commit it; if anything fails the edit is thrown away and
+    Play is left as it was."""
     edit = _ok(session.post(f"{app}/edits", timeout=60)).json()["id"]
     try:
+        work(edit)
+        return _commit(session, app, edit)
+    except BaseException:
+        try:
+            session.delete(f"{app}/edits/{edit}", timeout=60)
+        except Exception:
+            pass
+        raise
+
+
+def publish(session, package: str, bundle: str, track: str = "internal", name: str | None = None) -> tuple[int, bool]:
+    """Upload `bundle` and release it to everyone on `track`, in one edit. Returns the release's
+    version code, and whether it went out straight away (see _commit)."""
+    app = f"{APPS}/{package}"
+    code = 0
+
+    def work(edit):
+        nonlocal code
         # A resumable upload: ask where to send the bundle, then send it there.
         size = os.path.getsize(bundle)
         start = _ok(session.post(
@@ -49,18 +86,18 @@ def publish(session, package: str, bundle: str, track: str = "internal", name: s
             body = f.read()   # in memory (a few MB), so a retry after a token refresh sends it whole
         sent = _ok(session.put(start.headers["Location"], data=body, headers={"Content-Type": "application/octet-stream"}, timeout=900))
         code = int(sent.json()["versionCode"])
-        release = {"versionCodes": [str(code)], "status": "completed"}
-        if name:
-            release["name"] = name[:50]   # shown in Play Console only
-        _ok(session.put(f"{app}/edits/{edit}/tracks/{track}", json={"track": track, "releases": [release]}, timeout=60))
-        _ok(session.post(f"{app}/edits/{edit}:commit", timeout=300))
-        return code
-    except BaseException:
-        try:
-            session.delete(f"{app}/edits/{edit}", timeout=60)
-        except Exception:
-            pass
-        raise
+        _ok(session.put(f"{app}/edits/{edit}/tracks/{track}", json={"track": track, "releases": [_release(code, name)]}, timeout=60))
+
+    went_out = _edit(session, app, work)
+    return code, went_out
+
+
+def promote(session, package: str, code: int, track: str, name: str | None = None) -> bool:
+    """Release version `code`, already uploaded, on `track` too: closed testing, say. Returns whether
+    it went out (to Google's review, for closed testing) straight away."""
+    app = f"{APPS}/{package}"
+    return _edit(session, app, lambda edit: _ok(session.put(
+        f"{app}/edits/{edit}/tracks/{track}", json={"track": track, "releases": [_release(code, name)]}, timeout=60)))
 
 
 def main() -> int:
@@ -68,6 +105,9 @@ def main() -> int:
     ap.add_argument("bundle", help="the signed .aab")
     ap.add_argument("--package", default="dev.chirayupatel.music")
     ap.add_argument("--track", default="internal", help="internal, alpha, beta or production")
+    ap.add_argument("--also", action="append", default=[], metavar="TRACK",
+                    help="release the same version on this track too (alpha is closed testing); repeatable. If that "
+                         "fails, the first release stands and this exits with 3")
     ap.add_argument("--name", help="the release's name in Play Console (at most 50 characters)")
     a = ap.parse_args()
     token = os.environ.get("PLAY_ACCESS_TOKEN", "").strip()
@@ -86,12 +126,26 @@ def main() -> int:
               "(a service account's JSON key).", file=sys.stderr)
         return 2
     try:
-        code = publish(session, a.package, a.bundle, a.track, a.name)
+        code, went_out = publish(session, a.package, a.bundle, a.track, a.name)
     except PlayError as e:
         print(e, file=sys.stderr)
         return 1
-    print(f"Version {code} of {a.package} is out on the {a.track} track.")
-    return 0
+    print(_said(code, a.package, a.track, went_out))
+    failed = False
+    for track in a.also:
+        try:
+            print(_said(code, a.package, track, promote(session, a.package, code, track, a.name)))
+        except PlayError as e:
+            print(f"Version {code} couldn't go on the {track} track too. {e}", file=sys.stderr)
+            failed = True
+    return 3 if failed else 0
+
+
+def _said(code: int, package: str, track: str, went_out: bool) -> str:
+    if went_out:
+        return f"Version {code} of {package} is out on the {track} track (closed and open tracks: once Google has reviewed it)."
+    return (f"Version {code} of {package} is on the {track} track, waiting with other changes in Play Console: "
+            "select Send for review in Publishing overview.")
 
 
 if __name__ == "__main__":

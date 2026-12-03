@@ -195,10 +195,12 @@ It pulls from GitHub (nothing reaches into your server), so it works behind a tu
 - **Sign-in:** Google or Spotify in a browser tab, or the server's password where Google sign-in isn't set up. The session is kept in the app's private storage.
 
 ### Releasing to Google Play automatically
-Every change to `android/` that reaches `main` is built, signed with your upload key and released to the **internal testing** track by `.github/workflows/android.yml`; testers' phones then update from Play on their own. The version code is the number of commits, so it goes up by itself. **Actions → android → Run workflow** on GitHub releases without a new change.
+Every change to `android/` that reaches `main` is built, signed with your upload key and released to the **internal testing** track by `.github/workflows/android.yml`, and to **closed testing** (the `alpha` track) once Google has reviewed it; testers' phones then update from Play on their own. The version code is the number of commits, so it goes up by itself. **Actions → android → Run workflow** on GitHub releases without a new change. While Play Console holds changes that weren't sent for review, a release waits with them: select **Send for review** in Publishing overview.
+
+The **store listing** lives in `android/store`: its words in `listing.md`, the feature graphic (drawn from `feature-graphic.html`), the screenshots (taken by `shoot.mjs`) and `android/store_icon.png`. When they change on `main`, `.github/workflows/play-listing.yml` publishes them with `android/store/publish_listing.py`.
 
 How it's set up (once):
-- **Google Play** takes releases from a service account, `play-publisher` in the *Album Viewer* Google Cloud project. In Play Console (**Users and permissions**) it may only view Album Viewer and release it to testing tracks.
+- **Google Play** takes releases from a service account, `play-publisher` in the *Album Viewer* Google Cloud project. In Play Console (**Users and permissions**) it may only view Album Viewer, release it to testing tracks and edit its store listing.
 - **GitHub signs in as that service account without a key** (workload identity federation): the project trusts GitHub's sign-in tokens for this repository only (an identity pool `github` with a provider `spine` whose condition is `assertion.repository == "chirayupatel9/spine"`), and the repository may act as `play-publisher` (*Workload Identity User*). The names are in the workflow; none of it is secret.
 - **The upload key and its password** are the repository's secrets `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD`. To set them again (a new key, say), run `pwsh -NoProfile -File android/release-secrets.ps1`: it signs you in to GitHub, asks for the password once, checks it opens the key, and hands both to GitHub. If the key ever leaks, Play Console can reset the upload key; the key Play signs the app with stays with Google.
 

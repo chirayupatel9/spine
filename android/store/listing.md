@@ -1,6 +1,6 @@
 # Google Play store listing
 
-Kept here so the listing lives with the app. Graphics: `feature-graphic.png` (from `feature-graphic.html`), `screenshots/` (from `shoot.mjs`), and `../store_icon.png`.
+Kept here so the listing lives with the app: `publish_listing.py` publishes the app name, the short and full descriptions below, and the graphics, `feature-graphic.png` (from `feature-graphic.html`), `screenshots/` (from `shoot.mjs`; phones 9:16, tablets 16:9) and `../store_icon.png` (a full square: Play rounds the corners). The workflow `play-listing.yml` runs it when they change on main. The other sections are filled in by hand in Play Console.
 
 ## App name (30)
 Album Viewer

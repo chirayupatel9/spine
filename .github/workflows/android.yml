@@ -1,9 +1,11 @@
 name: android
 
 # Every change to the Android app that reaches main is built, signed with the upload key and
-# released to Google Play's internal testing track, where testers' phones update on their own.
-# "Run workflow" on the Actions tab releases by hand. Until the upload key is in the repository's
-# secrets, it only checks that the app builds (README, "Android app").
+# released to Google Play's internal testing track, where testers' phones update on their own, and
+# to closed testing (the alpha track) once Google has reviewed it. "Run workflow" on the Actions tab
+# releases by hand. Until the upload key is in the repository's secrets, it only checks that the app
+# builds (README, "Android app"). The store listing in android/store has its own workflow,
+# play-listing.yml.
 #
 #   ANDROID_KEYSTORE_BASE64     the upload key (android/upload.keystore), base64-encoded
 #   ANDROID_KEYSTORE_PASSWORD   its password
@@ -15,7 +17,7 @@ name: android
 on:
   push:
     branches: [main]
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", "!android/store/**", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:
@@ -90,14 +92,14 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Release to internal testing
+      - name: Release to internal and closed testing
         if: env.CAN_SIGN == 'true'
         env:
           PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
         run: |
           pip install --quiet requests
           python android/publish.py android/app/build/outputs/bundle/release/app-release.aab \
-            --track internal --name "$VERSION_CODE · $(git log -1 --format=%s)"
+            --track internal --also alpha --name "$VERSION_CODE · $(git log -1 --format=%s)"
 
       - name: Say what was skipped
         if: env.CAN_SIGN != 'true'

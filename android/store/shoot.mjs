@@ -67,7 +67,7 @@ async function shot(name, { width, height, scale, ua, mobile }, setup) {
 const open = id => `setSource("demo"); render(); await new Promise(r => setTimeout(r, 400)); const a = await detail("${id}"); setOpen(a.id); await Player.playAlbum(a, 0);`;
 const play = (id, track = 0) => `const a = await detail("${id}"); setOpen(a.id); await Player.playAlbum(a, ${track}); await new Promise(r => setTimeout(r, 300)); NP.open();`;
 const phone = { width: 360, height: 640, scale: 3, ua: ANDROID_PHONE, mobile: true };          // 1080 × 1920
-const tablet = { width: 1280, height: 800, scale: 1.5, ua: ANDROID_TABLET, mobile: true };      // 1920 × 1200
+const tablet = { width: 1280, height: 720, scale: 1.5, ua: ANDROID_TABLET, mobile: true };      // 1920 × 1080: Play wants 16:9
 
 await shot("phone-1-shelf.png", phone, open("demo-617154241"));
 await shot("phone-2-player.png", phone, play("demo-158571524"));

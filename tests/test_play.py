@@ -1,0 +1,107 @@
+"""Releasing to Google Play (android/publish.py) and publishing the store listing
+(android/store/publish_listing.py), against a fake Google Play."""
+import importlib.util
+import json
+import sys
+
+import pytest
+
+from conftest import ROOT
+
+sys.path.insert(0, str(ROOT / "android"))
+publish = importlib.import_module("publish")
+_spec = importlib.util.spec_from_file_location("publish_listing", ROOT / "android" / "store" / "publish_listing.py")
+listing = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(listing)
+
+
+class Answer:
+    def __init__(self, status=200, body=None, headers=None):
+        self.status_code, self._body, self.headers = status, body or {}, headers or {}
+        self.text = json.dumps(self._body)
+
+    def json(self):
+        return self._body
+
+
+class FakePlay:
+    """Edits, uploads and tracks, as the Play Developer API answers them."""
+
+    def __init__(self, held=False, refuse_track=None):
+        self.held = held                  # Play Console has changes that weren't sent for review
+        self.refuse_track = refuse_track
+        self.edits, self.committed, self.deleted, self.tracks, self.uploads = 0, [], [], {}, []
+
+    def post(self, url, params=None, data=None, **kw):
+        if url.endswith("/edits"):
+            self.edits += 1
+            return Answer(body={"id": f"e{self.edits}"})
+        if url.endswith(":commit"):
+            if self.held and not (params or {}).get("changesNotSentForReview"):
+                return Answer(400, {"error": {"message": "Changes cannot be sent for review automatically. "
+                                                         "Please set the query parameter changesNotSentForReview to true."}})
+            self.committed.append(url.split("/edits/")[1].split(":")[0])
+            return Answer()
+        if url.endswith("/bundles"):
+            return Answer(headers={"Location": "https://upload.example/bundle"})
+        self.uploads.append(url.rsplit("/", 1)[1])   # a listing graphic
+        return Answer(body={"image": {}})
+
+    def put(self, url, json=None, data=None, **kw):
+        if url == "https://upload.example/bundle":
+            return Answer(body={"versionCode": 37})
+        track = url.rsplit("/", 1)[1]
+        if track == self.refuse_track:
+            return Answer(403, {"error": {"message": "The caller does not have permission"}})
+        self.tracks[track] = json
+        return Answer(body=json)
+
+    def delete(self, url, **kw):
+        self.deleted.append(url)
+        return Answer()
+
+
+@pytest.fixture
+def bundle(tmp_path):
+    f = tmp_path / "app-release.aab"
+    f.write_bytes(b"a bundle")
+    return str(f)
+
+
+def test_a_release_goes_to_internal_testing_and_then_to_closed_testing(bundle):
+    play = FakePlay()
+    code, went_out = publish.publish(play, "dev.x", bundle, "internal", "37 · A change")
+    assert (code, went_out) == (37, True)
+    assert publish.promote(play, "dev.x", code, "alpha", "37 · A change") is True
+    for track in ("internal", "alpha"):
+        assert play.tracks[track]["releases"] == [{"versionCodes": ["37"], "status": "completed", "name": "37 · A change"}]
+    assert play.committed == ["e1", "e2"] and play.deleted == []
+
+
+def test_with_changes_waiting_in_play_console_a_release_waits_with_them(bundle):
+    play = FakePlay(held=True)
+    assert publish.publish(play, "dev.x", bundle) == (37, False)
+    assert play.committed == ["e1"]
+
+
+def test_a_refused_release_leaves_play_as_it_was(bundle):
+    play = FakePlay(refuse_track="alpha")
+    code, _ = publish.publish(play, "dev.x", bundle)
+    with pytest.raises(publish.PlayError, match="403"):
+        publish.promote(play, "dev.x", code, "alpha")
+    assert play.committed == ["e1"] and play.deleted[-1].endswith("/edits/e2")
+
+
+def test_the_store_listing_is_published_from_the_repository():
+    text = listing.listing_text((ROOT / "android" / "store" / "listing.md").read_text(encoding="utf-8"))
+    assert text["App name"] == "Album Viewer"
+    assert len(text["Short description"]) <= 80 and len(text["Full description"]) <= 4000
+    assert "REVIEW_PASSWORD" not in text["Full description"]   # the reviewers' notes stay out of the listing
+    play = FakePlay()
+    assert listing.publish_listing(play, "dev.x") is True
+    assert play.tracks["en-US"]["title"] == "Album Viewer"
+    assert play.uploads.count("phoneScreenshots") == 2 and play.uploads.count("tenInchScreenshots") == 2
+    assert {"icon", "featureGraphic", "sevenInchScreenshots"} <= set(play.uploads)
+    assert sum(u.endswith("/phoneScreenshots") for u in play.deleted) == 1   # what was there is replaced
+    with pytest.raises(ValueError, match="Short description is 81"):
+        listing.listing_text("## App name (30)\nX\n## Short description (80)\n" + "y" * 81 + "\n## Full description\nZ")

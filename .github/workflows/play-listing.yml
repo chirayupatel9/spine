@@ -1,0 +1,51 @@
+name: play-listing
+
+# Album Viewer's Google Play store listing lives in android/store: the words in listing.md, the
+# feature graphic, the screenshots, and android/store_icon.png. When any of them change on main, the
+# play-publisher service account publishes them to Play (it needs "Edit store listing" for the app
+# in Play Console). "Run workflow" on the Actions tab publishes by hand. Signing in to Google works
+# as in android.yml: keyless, through workload identity federation.
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/store/**", "android/store_icon.png", "android/publish.py", ".github/workflows/play-listing.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # GitHub's sign-in token for Google
+
+concurrency:
+  group: android-release   # one Play edit at a time, shared with the app releases
+  cancel-in-progress: false
+
+jobs:
+  listing:
+    runs-on: ubuntu-latest
+    env:
+      GOOGLE_PROVIDER: projects/38245494826/locations/global/workloadIdentityPools/github/providers/spine
+      PLAY_SERVICE_ACCOUNT: play-publisher@album-viewer-515917.iam.gserviceaccount.com
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sign in to Google Play
+        id: google
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GOOGLE_PROVIDER }}
+          service_account: ${{ env.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          create_credentials_file: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Publish the store listing
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          pip install --quiet requests
+          python android/store/publish_listing.py
