@@ -106,6 +106,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var nowTitle by mutableStateOf(""); private set
     var nowArtist by mutableStateOf(""); private set
     var nowArt by mutableStateOf<String?>(null); private set
+    /** The album it's playing from, by name: for the full player's header when that album isn't on the shelf. */
+    var nowFrom by mutableStateOf(""); private set
     var isPlaying by mutableStateOf(false); private set
     var position by mutableLongStateOf(0L); private set
     var duration by mutableLongStateOf(0L); private set
@@ -433,6 +435,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             nowTitle = m.title?.toString().orEmpty()
             nowArtist = m.artist?.toString().orEmpty()
             nowArt = m.artworkUri?.toString()
+            nowFrom = m.albumTitle?.toString().orEmpty()
             m.extras?.getString("albumId")?.let { nowAlbumId = it }
         }
         position = p.currentPosition
@@ -599,6 +602,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (s.deviceId != null) { nowDeviceId = s.deviceId; nowDeviceName = s.device; nowDeviceType = s.deviceType }
         nowTitle = s.track.orEmpty()
         nowArtist = s.artist.orEmpty()
+        nowFrom = s.album.orEmpty()
         isPlaying = s.isPlaying == true
         position = s.progressMs ?: 0L
         duration = s.durationMs ?: 0L

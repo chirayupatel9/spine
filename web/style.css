@@ -388,11 +388,32 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 }
 .np.in { transform: none; transition: transform 460ms var(--ease-open), --np-c 700ms var(--ease-in-out); }
 .np.dragging { transition: none; }
+/* Behind everything: the cover, blurred into a wash of its own colours (two layers, so a new cover
+   fades in over the last). While the music plays it turns and breathes very slowly. Darker at the
+   top, the bottom and the edges, so the words read on any cover. */
 .np-bg {
-  position: absolute; inset: 0; pointer-events: none;
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+  background: color-mix(in srgb, var(--np-c) 32%, #0c0a08);
+}
+.np-art {
+  position: absolute; left: -15%; top: -15%; width: 130%; height: 130%; object-fit: cover;
+  opacity: 0; filter: blur(60px) saturate(1.6) brightness(.62); transform: scale(1.15);
+  transition: opacity 900ms var(--ease-in-out); will-change: transform;
+  animation: np-drift 44s linear infinite; animation-play-state: paused;
+}
+.np-art.on { opacity: 1; }
+.np.playing .np-art { animation-play-state: running; }
+@keyframes np-drift {
+  0%, 100% { transform: scale(1.15) rotate(0deg); }
+  25% { transform: scale(1.24) rotate(5deg); }
+  50% { transform: scale(1.17) rotate(0deg); }
+  75% { transform: scale(1.24) rotate(-5deg); }
+}
+.np-bg::after {
+  content: ""; position: absolute; inset: 0;
   background:
-    linear-gradient(180deg, rgba(0,0,0,.22), transparent 18%),
-    radial-gradient(140% 80% at 50% 0%, color-mix(in srgb, var(--np-c) 58%, #0c0a08) 0%, color-mix(in srgb, var(--np-c) 20%, #0c0a08) 52%, #0c0a08 88%);
+    linear-gradient(180deg, rgba(0,0,0,.5), rgba(0,0,0,.12) 26%, rgba(0,0,0,.16) 68%, rgba(0,0,0,.62)),
+    radial-gradient(130% 95% at 50% 48%, transparent 52%, rgba(0,0,0,.5));
 }
 .np-inner {
   position: relative; height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
@@ -408,10 +429,16 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 .np-from b { display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Phones (and any tall screen): everything on one centre line. The cover sits in the middle with its
    record rising out of the top of the sleeve, the title under it, then the controls. */
-.np-stage { position: relative; flex: none; width: var(--cs); height: calc(var(--cs) + var(--rise)); margin: clamp(0px, 1.2dvh, 16px) 0 clamp(20px, 3.6dvh, 34px); }
+.np-stage {
+  position: relative; flex: none; width: var(--cs); height: calc(var(--cs) + var(--rise)); margin: clamp(0px, 1.2dvh, 16px) 0 clamp(20px, 3.6dvh, 34px);
+  transition: scale 560ms var(--ease-open);
+}
+/* paused, the cover settles back a little: you can tell from across the room */
+.np:not(.playing) .np-stage { scale: .9; transition: scale 420ms var(--ease-out); }
 .np-cover {
-  position: absolute; left: 0; top: var(--rise); z-index: 1; width: var(--cs); height: var(--cs); object-fit: cover; border-radius: 6px;
-  background: var(--np-c); box-shadow: 0 30px 60px -14px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.07);
+  position: absolute; left: 0; top: var(--rise); z-index: 1; width: var(--cs); height: var(--cs); object-fit: cover; border-radius: 8px;
+  background: var(--np-c);
+  box-shadow: 0 44px 110px -30px color-mix(in srgb, var(--np-c) 85%, transparent), 0 28px 60px -18px rgba(0,0,0,.72), 0 0 0 1px rgba(255,255,255,.08);
   transition: translate 500ms var(--ease-open);
 }
 .np .vinyl {
@@ -421,8 +448,8 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 .np.out .vinyl { translate: 0 calc(-1 * (var(--rise) + var(--cs) * .05)); }
 .np-body { width: 100%; max-width: 440px; display: flex; flex-direction: column; flex: none; }
 .np-meta { min-width: 0; margin-bottom: 10px; text-align: center; }
-#npTitle { font-family: var(--serif); font-weight: 400; font-size: clamp(22px, 6.2vw, 30px); line-height: 1.18; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#npArtist { color: var(--muted); font-size: 15px; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#npTitle { font-family: var(--serif); font-weight: 400; font-size: clamp(24px, 6.6vw, 32px); line-height: 1.18; letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#npArtist { color: rgba(255,255,255,.62); font-size: 15.5px; margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-bar { position: relative; height: 28px; cursor: pointer; touch-action: none; --f: 0; }
 .np-thumb {
   position: absolute; top: 50%; left: calc(var(--f) * 100%); width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
@@ -440,15 +467,18 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 .np-ctrl .icon svg { width: 28px; height: 28px; }
 .np-ctrl #npShuffle, .np-ctrl #npRepeat { color: var(--muted); }
 .np-ctrl #npShuffle svg, .np-ctrl #npRepeat svg { width: 22px; height: 22px; }
-.np-ctrl #npShuffle.on, .np-ctrl #npRepeat.on { color: var(--accent); }
+.np-ctrl #npShuffle.on, .np-ctrl #npRepeat.on { color: var(--np-accent, var(--accent)); }
 #npShuffle.on::after, #npRepeat.on::after { /* lit toggles carry a dot, as on any good player */
   content: ""; position: absolute; left: 50%; bottom: 6px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor;
 }
 #npRepeat.one::before {
   content: "1"; position: absolute; top: 9px; right: 8px; width: 13px; height: 13px; border-radius: 50%;
-  display: grid; place-items: center; font: 700 9px/1 var(--sans); color: #fff; background: var(--accent);
+  display: grid; place-items: center; font: 700 9px/1 var(--sans); color: #111; background: var(--np-accent, var(--accent));
 }
-.np-ctrl .np-play { width: 72px; height: 72px; background: #fff; color: #111; box-shadow: 0 10px 26px rgba(0,0,0,.35); }
+.np-ctrl .np-play {
+  width: 74px; height: 74px; background: #fff; color: #111;
+  box-shadow: 0 12px 30px rgba(0,0,0,.38), 0 0 48px -8px color-mix(in srgb, var(--np-accent, #fff) 50%, transparent);
+}
 .np-ctrl .np-play svg { width: 30px; height: 30px; }
 /* where it's playing: tap to choose a speaker. In the accent colour when it's another speaker. */
 .np-device {
@@ -460,7 +490,8 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 .np-device .ic { width: 18px; height: 18px; flex: none; }
 .np-device .chev { width: 14px; height: 14px; flex: none; opacity: .6; }
 .np-device span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.np-device.remote { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.np-device { background: rgba(255,255,255,.09); color: rgba(255,255,255,.7); }
+.np-device.remote { color: var(--np-accent, var(--accent)); background: color-mix(in srgb, var(--np-accent, var(--accent)) 16%, transparent); }
 .device.remote { color: var(--accent); }
 .np-next { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--line); }
 .np-next h3 { margin: 0 0 4px; font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
@@ -471,8 +502,12 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 #npQueue .d { color: var(--faint); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 /* wide screens and phones on their side: the record on the left, everything else on the right */
 @media (min-width: 640px) and (min-aspect-ratio: 5/4) {
-  .np { --cs: min(36vw, 58dvh, 520px); }
-  .np-inner { display: grid; grid-template-columns: auto minmax(300px, 420px); grid-template-rows: auto minmax(0, 1fr); column-gap: clamp(36px, 6vw, 110px); justify-content: center; align-items: center; overflow: hidden; }
+  .np { --cs: min(34vw, 60dvh, 540px); }
+  /* the header's height again at the bottom, so the cover and the controls sit on the screen's centre line */
+  .np-inner { display: grid; grid-template-columns: auto minmax(300px, 420px); grid-template-rows: auto minmax(0, 1fr); column-gap: clamp(40px, 6vw, 110px); justify-content: center; align-items: center; overflow: hidden;
+    padding-bottom: calc(max(24px, env(safe-area-inset-bottom)) + 56px); }
+  #npTitle { font-size: clamp(28px, 2.3vw, 38px); }
+  #npArtist { font-size: 17px; }
   .np-head { grid-column: 1 / -1; max-width: none; }
   /* side by side, the record slides out to the right instead, where there's room */
   .np-stage { width: calc(var(--cs) * 1.25); height: var(--cs); margin: 0; }
@@ -506,7 +541,7 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 #ytWin.docked .yt-bar { display: none; }
 #ytWin.docked #ytFrame { height: 100%; }
 /* the stage holds the video instead of the cover and its record */
-.np.yt .np-stage { width: min(calc(100vw - 40px), 640px); height: auto; aspect-ratio: 16 / 9; min-height: 200px; }
+.np.yt .np-stage { width: min(calc(100vw - 40px), 640px); height: auto; aspect-ratio: 16 / 9; min-height: 200px; scale: none; }   /* never under 200 px */
 .np.yt .np-stage > * { visibility: hidden; }
 @media (min-width: 640px) and (min-aspect-ratio: 5/4) {
   .np.yt .np-stage { width: max(356px, calc(var(--cs) * 1.25)); }
@@ -534,7 +569,7 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
   .spine .putback:hover { background: rgba(20,20,20,.8); }
   .np-bar:hover .np-thumb { transform: scale(1); }
   .np-device:hover { background: rgba(255,255,255,.12); color: var(--ink); }
-  .np-device.remote:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); }
+  .np-device.remote:hover { background: color-mix(in srgb, var(--np-accent, var(--accent)) 24%, transparent); color: var(--np-accent, var(--accent)); }
   .dev-list button:hover { background: rgba(255,255,255,.05); }
 }
 

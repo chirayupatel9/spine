@@ -1572,7 +1572,11 @@ const NP = {
     if (o.title !== undefined) $("#npTitle").textContent = o.title;
     if (o.artist !== undefined) $("#npArtist").textContent = o.artist;
     if (o.art !== undefined) this.cover(o.art);
-    if (o.playing !== undefined) { $("#npToggle").innerHTML = icon(o.playing ? "pause" : "play"); npBar.classList.toggle("on", !!o.playing); this.spin(); }
+    if (o.playing !== undefined) {
+      $("#npToggle").innerHTML = icon(o.playing ? "pause" : "play"); npBar.classList.toggle("on", !!o.playing);
+      np.classList.toggle("playing", !!o.playing);   // the cover full size, the backdrop drifting
+      this.spin();
+    }
     if (o.dur !== undefined) $("#npDur").textContent = fmt(o.dur || 0);
     if (o.pos !== undefined && !this.seeking) this.setPos(o.pos, o.dur ?? Player.cur.dur);
     if (o.pos !== undefined || o.dur !== undefined) npBar.classList.toggle("fixed", !Player.canSeek());
@@ -1580,12 +1584,28 @@ const NP = {
   cover(art) {
     const a = S.byId.get(Player.albumId()) || Player.album;
     np.style.setProperty("--np-c", a?.color || "#2a2622");
+    np.style.setProperty("--np-accent", accentOf(a?.color));
     $("#npVinyl .label").style.setProperty("--lc", a?.color || "#3a3632");
-    $("#npFrom").textContent = a?.title || Player.sp?.album || "";
+    const from = a?.title || Player.sp?.album || "";
+    $("#npFrom").textContent = from;
+    $(".np-from span").textContent = from ? "Playing from" : "Now playing";
+    $("#npTracks").style.visibility = S.byId.has(Player.albumId()) ? "" : "hidden";   // its tracks: when it's on the shelf
     for (const img of [$("#npCover"), $("#npLabel")]) {
       if (art) { if (img.getAttribute("src") !== art) img.src = art; img.style.visibility = ""; }
       else { img.removeAttribute("src"); img.style.visibility = img.id === "npLabel" ? "hidden" : ""; }
     }
+    this.backdrop(art);
+  },
+  /* the blurred cover behind everything: the new one fades in over the last once it has loaded */
+  backdrop(art) {
+    art = art || "";
+    if (art === this.bgArt) return;
+    this.bgArt = art;
+    const layers = $$(".np-art"), cur = layers.find(i => i.classList.contains("on")), next = layers.find(i => i !== cur) || layers[0];
+    if (!art) { layers.forEach(i => i.classList.remove("on")); return; }
+    const swap = () => { if (this.bgArt !== art) return; next.classList.add("on"); if (cur && cur !== next) cur.classList.remove("on"); };
+    if (next.getAttribute("src") === art && next.complete) swap();
+    else { next.onload = swap; next.src = art; }
   },
   setPos(pos, dur) {
     const f = dur ? clamp(pos / dur, 0, 1) : 0;
@@ -1619,6 +1639,19 @@ const NP = {
       `<li data-i="${k}"><span class="n">${t.track_no || k + 1}</span><span class="tt">${esc(t.title)}</span><span class="d">${fmt(t.duration)}</span></li>`).join("");
   },
 };
+
+/* A light, lively version of the cover's colour for what lights up in the full player (shuffle,
+   repeat, another speaker): readable on its dark backdrop and in keeping with the artwork. Covers
+   without a real colour (greys, near-black) get warm white. */
+function accentOf(hex) {
+  const n = parseInt((hex || "#2a2622").slice(1), 16);
+  const r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  if (s < .2 || l < .07 || l > .96) return "#f4ede4";
+  const h = ((mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360;
+  return `hsl(${Math.round(h)} ${Math.round(clamp(s, .5, .85) * 100)}% 72%)`;
+}
 
 /* the seek bar: drag along it; the track moves when you let go */
 const seekAt = e => { const r = npBar.getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1); };
