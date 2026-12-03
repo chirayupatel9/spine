@@ -127,6 +127,20 @@ def set_spotify_id(uid: int, sid: str) -> None:
             c.execute("UPDATE users SET spotify_id=? WHERE id=? AND spotify_id IS NULL", (sid, uid))
 
 
+def reviewer() -> int:
+    """The account Google Play's reviewers sign in to with REVIEW_PASSWORD: an ordinary one, never
+    the admin's, made on their first sign-in, and again if they delete it."""
+    now = time.time()
+    with db.tx() as c:
+        row = c.execute("SELECT u.id FROM kv JOIN users u ON u.id = CAST(kv.value AS INTEGER) "
+                        "WHERE kv.key='review_user'").fetchone()
+        if row:
+            return row[0]
+        uid = c.execute("INSERT INTO users(name, admin, created_at, seen_at) VALUES('App review', 0, ?, ?)", (now, now)).lastrowid
+        c.execute("INSERT OR REPLACE INTO kv(key, value) VALUES('review_user', ?)", (str(uid),))
+    return uid
+
+
 def delete(uid: int) -> None:
     """Delete an account and everything kept for it: its sign-ins, its shelf, its order and hidden
     albums, and its Spotify and YouTube tokens. (main.py revokes YouTube's access at Google first.)
@@ -135,6 +149,7 @@ def delete(uid: int) -> None:
         for table in ("sessions", "app_codes", "oauth_flows", "shelf", "hidden", "spotify_auth", "youtube_auth"):
             c.execute(f"DELETE FROM {table} WHERE user_id=?", (uid,))
         c.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"order:{uid}", f"yt:sync:{uid}"))
+        c.execute("DELETE FROM kv WHERE key='review_user' AND value=?", (str(uid),))
         c.execute("DELETE FROM users WHERE id=?", (uid,))
 
 

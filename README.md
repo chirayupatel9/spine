@@ -73,6 +73,8 @@ Setting up Google sign-in (about 5 minutes):
 
 Spotify sign-in works for the people you've added to your Spotify app (see [Spotify setup](#spotify-setup-about-10-minutes)). Someone who signed in with Google can connect Spotify in Settings, and then sign in with either.
 
+Google Play's reviewers can't sign in with Google or Spotify. Set `REVIEW_PASSWORD` (12 or more characters) and give it to Google in Play Console (*App content → Sign-in details*): in the Android app, **Use a password** with it signs in to an ordinary account of its own, never the admin's, with the demo shelf.
+
 Once Google sign-in is set up, the password is no longer used. Without it, sign-in needs a password, which signs you in as the admin. Set `APP_PASSWORD` to choose the password (use 10 or more characters if the app can be reached from the internet). If you don't set one, a password is generated on the first start: it's printed in the log that one time and saved in `data/password.txt`.
 
 After 5 wrong passwords from one address, or 50 in total, in 15 minutes, sign-in is refused until the 15 minutes pass. Screens that are already signed in keep working. Behind a reverse proxy or tunnel, set `FORWARDED_ALLOW_IPS` to the proxy's address, or the Docker network it runs on, so the limit sees each visitor's real address. Never set it to `*`: the app would then believe whatever address a visitor writes into the `X-Forwarded-For` header, and the per-address limit would be easy to dodge.

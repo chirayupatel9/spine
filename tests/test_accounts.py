@@ -239,6 +239,31 @@ def test_password_is_off_once_google_is_set_up(main, client, fake_google, monkey
     assert client.post("/login", data={"password": PASSWORD}, follow_redirects=False).status_code == 400
 
 
+def test_app_reviewers_sign_in_with_their_password_to_an_account_of_their_own(main, client, fake_google, monkeypatch):
+    """Google Play's reviewers can't use Google or Spotify sign-in: REVIEW_PASSWORD signs them in
+    (the Android app's "Use a password") to an ordinary account with the demo shelf, never the admin's."""
+    from fastapi.testclient import TestClient
+    from app import config
+    from conftest import PASSWORD
+    monkeypatch.setattr(config, "PASSWORD_SIGN_IN", False)
+    monkeypatch.setattr(config, "REVIEW_PASSWORD", "a-review-password")
+    assert client.post("/login", data={"password": PASSWORD}, follow_redirects=False).status_code == 401
+    assert client.post("/login", data={"password": "a-review-passwor"}, follow_redirects=False).status_code == 401
+    r = client.post("/login", data={"password": "a-review-password"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/"
+    me = client.get("/api/me").json()
+    assert me["name"] == "App review" and not me["admin"] and me["id"] != main.OWNER_ID
+    other = TestClient(main.app)   # a second reviewer, on another phone: the same account
+    assert other.post("/login", data={"password": "a-review-password"}, follow_redirects=False).status_code == 303
+    assert other.get("/api/me").json()["id"] == me["id"]
+    assert client.delete("/api/me").status_code == 200   # they may try deleting it: the next sign-in makes it again
+    again = TestClient(main.app)
+    assert again.post("/login", data={"password": "a-review-password"}, follow_redirects=False).status_code == 303
+    assert again.get("/api/me").json()["id"] not in (me["id"], main.OWNER_ID)
+    monkeypatch.setattr(config, "REVIEW_PASSWORD", "")
+    assert TestClient(main.app).post("/login", data={"password": "a-review-password"}, follow_redirects=False).status_code == 400
+
+
 def test_the_single_user_setup_becomes_the_owners_account():
     """A server from before accounts: its Spotify sign-in, shelf, hidden albums and order move to the owner."""
     d = Path(tempfile.mkdtemp())

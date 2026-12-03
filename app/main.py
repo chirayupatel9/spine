@@ -65,6 +65,10 @@ async def lifespan(app: FastAPI):
         log.info("Sign-in with Google (redirect URI for your Google OAuth client: %s)", GOOGLE_REDIRECT_URI)
         if not config.ADMIN_EMAIL:
             log.warning("ADMIN_EMAIL isn't set: no Google account will see the music folder or the admin settings")
+    if config.REVIEW_PASSWORD:
+        log.info("REVIEW_PASSWORD is set: it signs in to the app-review account")
+    elif os.environ.get("REVIEW_PASSWORD", "").strip():
+        log.warning("REVIEW_PASSWORD is shorter than 12 characters, so it's ignored")
     if spotify.configured():
         log.info("Spotify redirect URI (add this in your Spotify app settings): %s", SPOTIFY_REDIRECT_URI)
     if youtube.configured():
@@ -355,14 +359,20 @@ async def login(request: Request):
         mins = max(1, round(wait / 60))
         return HTMLResponse(_login_page(f"Too many attempts. Try again in {mins} minute{'' if mins == 1 else 's'}."),
                             status_code=429, headers={"Retry-After": str(wait)})
-    if not config.PASSWORD_SIGN_IN:
+    if not (config.PASSWORD_SIGN_IN or config.REVIEW_PASSWORD):
         return HTMLResponse(_login_page("Sign in with Google or Spotify"), status_code=400)
     form = await request.form()
-    if hmac.compare_digest(str(form.get("password", "")).encode(), APP_PASSWORD.encode()):
+    given = str(form.get("password", "")).encode()
+    uid = None
+    if config.PASSWORD_SIGN_IN and hmac.compare_digest(given, APP_PASSWORD.encode()):
+        uid = OWNER_ID   # the password is the owner's
+    elif config.REVIEW_PASSWORD and hmac.compare_digest(given, config.REVIEW_PASSWORD.encode()):
+        uid = users.reviewer()   # Google Play's reviewers, in the Android app's "Use a password"
+    if uid:
         with _fails_lock:
             _fails.pop(addr, None)
         r = RedirectResponse("/", status_code=303)
-        _set_session(r, users.new_session(OWNER_ID))   # the password is the owner's
+        _set_session(r, users.new_session(uid))
         return r
     _login_failed(addr, now)
     await asyncio.sleep(0.4)

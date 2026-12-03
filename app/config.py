@@ -31,6 +31,11 @@ GOOGLE_REDIRECT_URI = f"{PUBLIC_URL}/auth/google/callback"
 ADMIN_EMAIL = _env("ADMIN_EMAIL").lower()
 PASSWORD_SIGN_IN = not (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
 
+# For the people who review the Android app for Google Play: they can't sign in with Google or
+# Spotify, so this password signs them in, to an account of their own (never the admin's) that has
+# the demo shelf. Ignored if it's shorter than 12 characters.
+REVIEW_PASSWORD = _env("REVIEW_PASSWORD") if len(_env("REVIEW_PASSWORD")) >= 12 else ""
+
 # YouTube and YouTube Music: each person can connect theirs (read only). It uses the Google OAuth
 # client above, with the YouTube Data API v3 turned on in its Google Cloud project. YOUTUBE=0 hides it.
 YOUTUBE = _env("YOUTUBE", "1").lower() not in ("0", "false", "no")
