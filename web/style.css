@@ -379,7 +379,7 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
    Rises from the bar (tap or swipe it up), goes back down with the chevron, a swipe down, Escape or
    Back. app.js adds .in to show it and .out to slide the record out of the sleeve. */
 @property --np-c { syntax: "<color>"; inherits: true; initial-value: #2a2622; }
-#player { cursor: pointer; }
+#player { cursor: pointer; touch-action: pan-y; }   /* sideways is a swipe to the next song (app.js, songSwipe) */
 .np {
   position: fixed; inset: 0; z-index: 15; overflow: hidden; background: var(--bg); color: var(--ink);
   --np-ink: #f3efe9;                             /* words on the wall */
@@ -438,6 +438,7 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 .np-stage {
   position: relative; flex: none; width: var(--cs); height: calc(var(--cs) + var(--rise)); margin: auto 0 clamp(20px, 3.6dvh, 34px);
   isolation: isolate;   /* the glow stays behind the sleeve and its record */
+  touch-action: pan-y;   /* sideways is a swipe to the next song (app.js, songSwipe) */
   transition: scale 560ms var(--ease-open);
 }
 /* the words and the controls line up with the sleeve's edges */

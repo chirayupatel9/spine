@@ -1759,6 +1759,65 @@ let barY = null;
 $("#player").addEventListener("touchstart", e => { barY = e.touches.length === 1 && !e.target.closest(".p-progress") ? e.touches[0].clientY : null; }, { passive: true });
 $("#player").addEventListener("touchmove", e => { if (barY !== null && barY - e.touches[0].clientY > 24) { barY = null; NP.open(); } }, { passive: true });
 
+/* Swipe the cover sideways to change the song, in the full player and on the bar. It follows the
+   finger; let go past a third of the way across, or with a flick, and it goes off that way while the
+   next song (swiped left) or the one before (swiped right) starts, then comes back in from the other
+   side. Short of that it springs back. Up and down stays with scrolling, pulling the player down and
+   the bar's swipe up; the buttons stay, for anyone who can't swipe. */
+function songSwipe(area, movers) {
+  let s = null, swallow = false;
+  const set = (x, ms = 0, ease = "") => {
+    for (const el of movers()) {
+      el.style.transition = ms ? `transform ${ms}ms ${ease}, opacity ${ms}ms ${ease}` : "none";
+      el.style.transform = x ? `translateX(${x}px)` : "";
+      el.style.opacity = x ? String(1 - Math.min(1, Math.abs(x) / area.clientWidth) * 0.55) : "";
+    }
+  };
+  const settle = () => setTimeout(() => { if (!s) movers().forEach(el => { el.style.transition = ""; }); }, 420);
+  area.addEventListener("pointerdown", e => {
+    if (!e.isPrimary || e.button > 0 || e.target.closest(".p-progress, .np-bar")) return;   // the seek bars drag themselves
+    s = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: 0, on: false, past: false, lastX: e.clientX, lastT: e.timeStamp, v: 0 };
+  });
+  area.addEventListener("pointermove", e => {
+    if (!s || e.pointerId !== s.id) return;
+    const dx = e.clientX - s.x0, dy = e.clientY - s.y0;
+    if (!s.on) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      if (Math.abs(dy) >= Math.abs(dx)) { s = null; return; }   // up or down: not a swipe
+      s.on = true;
+      try { area.setPointerCapture(e.pointerId); } catch {}
+    }
+    const dt = e.timeStamp - s.lastT;
+    if (dt > 0) s.v = 0.7 * ((e.clientX - s.lastX) / dt) + 0.3 * s.v;   // px per ms
+    s.lastX = e.clientX; s.lastT = e.timeStamp; s.x = dx;
+    const past = Math.abs(dx) > area.clientWidth / 3;
+    if (past !== s.past) { s.past = past; if (past) haptic(6); }   // letting go now changes the song
+    set(dx);
+  });
+  const end = cancelled => e => {
+    if (!s || e.pointerId !== s.id) return;
+    const { on, x, v } = s; s = null;
+    if (!on) return;
+    swallow = true; setTimeout(() => (swallow = false), 0);   // the click that ends a swipe isn't a tap
+    const w = area.clientWidth, dir = Math.sign(x);
+    const go = !cancelled && (Math.abs(x) > w / 3 || (Math.abs(v) > 0.9 && Math.sign(v) === dir && Math.abs(x) > 24));
+    if (!go) { set(0, reduceMotion.matches ? 0 : 320, "var(--ease-out)"); settle(); return; }
+    const change = () => (dir < 0 ? Player.next() : Player.prev());
+    if (reduceMotion.matches) { set(0); change(); settle(); return; }
+    set(dir * w, 150, "cubic-bezier(.4, 0, 1, 1)");
+    setTimeout(() => {
+      change();
+      set(-dir * w * 0.5);
+      requestAnimationFrame(() => requestAnimationFrame(() => { set(0, 380, "var(--ease-open)"); settle(); }));
+    }, 150);
+  };
+  area.addEventListener("pointerup", end(false));
+  area.addEventListener("pointercancel", end(true));
+  area.addEventListener("click", e => { if (swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+songSwipe($("#npStage"), () => [$("#npCover"), $("#npVinyl")]);
+songSwipe($("#player"), () => [$("#pCover"), $(".p-meta")]);
+
 /* ======================================================== speakers
    Music plays on the screen you're using. Your own music plays in this page, and so does Spotify
    (Sdk, below; it needs Premium), or else this phone's Spotify app. The speaker button on the

@@ -109,6 +109,7 @@ import dev.chirayupatel.music.R
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 private val HeaderHeight = 56.dp
 // The words: warm white on the dark wall, and the same at 68% for what matters less (7:1 on the wall).
@@ -118,7 +119,8 @@ private val Rule = Ink.copy(alpha = .12f)
 
 /**
  * The full-screen player. It rises from the player bar (tap it, or swipe it up) and goes back down
- * with the chevron, Back, or a swipe down from the top.
+ * with the chevron, Back, or a swipe down from the top. Swiping the sleeve sideways changes the song
+ * (see songSwipe).
  *
  * It's the shelf's own wall, up close: dark plaster with a fine grain, one sleeve hanging on it, and
  * the wall around the sleeve lit in the cover's own colours. The record comes out of the sleeve and
@@ -315,9 +317,10 @@ private fun Stage(vm: AppViewModel, cs: Dp, tint: Color, wide: Boolean) {
     val cover = Modifier.shadow(30.dp, shape).clip(shape).background(tint)
     val w = if (wide) cs * 1.25f else cs
     val h = if (wide) cs else cs * 1.19f
-    Box(Modifier.size(w, h).graphicsLayer { scaleX = scale; scaleY = scale }, contentAlignment = Alignment.Center) {
+    val swipe = rememberSongSwipe()   // sideways: the next song, or the one before
+    Box(Modifier.size(w, h).graphicsLayer { scaleX = scale; scaleY = scale }.songSwipe(swipe, vm::next, vm::prev), contentAlignment = Alignment.Center) {
         Glow(vm.nowArt, Modifier.requiredSize(max(w, h) * 1.84f).graphicsLayer { alpha = lit })
-        Box(Modifier.size(w, h)) {
+        Box(Modifier.size(w, h).graphicsLayer { translationX = swipe.x; alpha = 1f - min(1f, abs(swipe.x) / size.width) * .55f }) {
             if (wide) {
                 Vinyl(
                     vm.nowArt, tint, spinning = out && vm.isPlaying, onTap = vm::toggle,

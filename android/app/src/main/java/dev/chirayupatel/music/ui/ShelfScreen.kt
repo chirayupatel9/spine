@@ -102,6 +102,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import dev.chirayupatel.music.R
@@ -112,6 +113,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.min as minOf2
@@ -642,22 +644,29 @@ private fun EmptyShelf(vm: AppViewModel) {
 
 @Composable
 private fun PlayerBar(vm: AppViewModel) {
+    val swipe = rememberSongSwipe()   // the cover and title, sideways: the next song, or the one before
     Column(
         Modifier.fillMaxWidth().background(Palette.Bg.copy(alpha = .97f))
             .drawBehind { drawLine(Palette.Line, Offset(0f, 0f), Offset(size.width, 0f), 1f) }
             .pointerInput(Unit) { detectVerticalDragGestures { _, dy -> if (dy < -6f) vm.showPlayer = true } }
+            .songSwipe(swipe, vm::next, vm::prev)
             .clickable(remember { MutableInteractionSource() }, indication = null) { vm.showPlayer = true }
             .windowInsetsPadding(WindowInsets.navigationBars)
             .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AsyncImage(
-                model = vm.nowArt, contentDescription = "Now playing",
-                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF222222)),
-            )
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(vm.nowTitle, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(vm.nowArtist, color = Palette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                Modifier.weight(1f).graphicsLayer { translationX = swipe.x; alpha = 1f - minOf(1f, abs(swipe.x) / size.width) * .7f },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AsyncImage(
+                    model = vm.nowArt, contentDescription = "Now playing",
+                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF222222)),
+                )
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(vm.nowTitle, color = Palette.Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(vm.nowArtist, color = Palette.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             IconButton(AvIcons.Prev, "Previous", tint = Palette.Ink) { vm.prev() }
             Box(Modifier.size(44.dp).pressable(if (vm.isPlaying) "Pause" else "Play") { vm.toggle() }.clip(CircleShape).background(Color.White.copy(alpha = .92f)), contentAlignment = Alignment.Center) {

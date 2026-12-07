@@ -1,10 +1,15 @@
 package dev.chirayupatel.music.ui
 
 import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -14,6 +19,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -25,9 +32,17 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.sign
 import kotlin.math.sin
 
 /** Whether the phone allows animation (Settings → Accessibility → Remove animations turns it off). */
@@ -100,4 +115,63 @@ fun DrawScope.drawWave(
         path.lineTo(px, y + a * sin(k * px + 2f * PI.toFloat() * phase))
     }
     drawPath(path, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+}
+
+/* ---------------------------------------------------------------- swiping to another song
+   Swipe the cover sideways (in the full player, or on the player bar) to change the song. It follows
+   the finger; let go past a third of the way across, or with a flick, and it goes off that way while
+   the next song (swiped left) or the one before (swiped right) starts, then comes back in from the
+   other side. Short of that it springs back. A tick under the finger says letting go will change it.
+   Up-and-down drags are left alone, so the player still pulls down to close and the bar still opens
+   it; the buttons stay, for anyone who can't swipe. */
+
+class SongSwipe internal constructor(internal val offset: Animatable<Float, AnimationVector1D>) {
+    /** How far it's been swiped, in px, for graphicsLayer { translationX }. */
+    val x: Float get() = offset.value
+}
+
+@Composable
+fun rememberSongSwipe(): SongSwipe = remember { SongSwipe(Animatable(0f)) }
+
+/** Put on something that stays still (the cover moves inside it, by [SongSwipe.x]), so the finger's
+ *  speed is measured against the screen. */
+fun Modifier.songSwipe(swipe: SongSwipe, onNext: () -> Unit, onPrev: () -> Unit): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val motion = motionAllowed()
+    val next by rememberUpdatedState(onNext)
+    val prev by rememberUpdatedState(onPrev)
+    pointerInput(swipe) {
+        val tracker = VelocityTracker()
+        val flick = 900.dp.toPx()   // per second
+        var armed = false
+        val back = spring<Float>(dampingRatio = .8f, stiffness = 500f)
+        detectHorizontalDragGestures(
+            onDragStart = { tracker.resetTracking(); armed = false },
+            onHorizontalDrag = { change, dx ->
+                change.consume()
+                tracker.addPosition(change.uptimeMillis, change.position)
+                val x = swipe.offset.value + dx
+                scope.launch { swipe.offset.snapTo(x) }
+                val past = abs(x) > size.width / 3f
+                if (past != armed) { armed = past; if (past) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+            },
+            onDragEnd = {
+                val w = size.width.toFloat()
+                val x = swipe.offset.value
+                val v = tracker.calculateVelocity().x
+                val go = abs(x) > w / 3f || (abs(v) > flick && sign(v) == sign(x) && abs(x) > 24.dp.toPx())
+                scope.launch {
+                    if (!go) { swipe.offset.animateTo(0f, back); return@launch }
+                    val dir = sign(x)
+                    if (motion) swipe.offset.animateTo(dir * w, tween(150, easing = FastOutLinearInEasing))
+                    if (dir < 0f) next() else prev()
+                    if (!motion) { swipe.offset.snapTo(0f); return@launch }
+                    swipe.offset.snapTo(-dir * w * .5f)
+                    swipe.offset.animateTo(0f, spring(dampingRatio = .86f, stiffness = 380f))
+                }
+            },
+            onDragCancel = { scope.launch { swipe.offset.animateTo(0f, back) } },
+        )
+    }
 }
