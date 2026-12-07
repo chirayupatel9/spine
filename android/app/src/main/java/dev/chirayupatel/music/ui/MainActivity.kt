@@ -35,6 +35,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AlbumViewerTheme {
                 LaunchedEffect(vm.wallMode) { applyWallMode(vm.wallMode) }
+                LaunchedEffect(vm.wallMode, vm.keepAwake) { keepScreenOn(vm.wallMode || vm.keepAwake) }
                 Crossfade(targetState = vm.signedIn, label = "root") { signedIn ->
                     when (signedIn) {
                         null -> Box(Modifier.fillMaxSize().background(Palette.Bg))
@@ -64,16 +65,20 @@ class MainActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); vm.onForeground(true) }
     override fun onStop() { vm.onForeground(false); super.onStop() }
 
-    /** Wall mode: no system bars, and the screen stays awake. */
+    /** Wall mode: no system bars (and the screen stays awake, below). */
     private fun applyWallMode(on: Boolean) {
         val c = WindowCompat.getInsetsController(window, window.decorView)
         if (on) {
             c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             c.hide(WindowInsetsCompat.Type.systemBars())
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             c.show(WindowInsetsCompat.Type.systemBars())
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
+    }
+
+    /** Only while the app is on screen: Android lets the screen sleep again as soon as it isn't. */
+    private fun keepScreenOn(on: Boolean) {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 }

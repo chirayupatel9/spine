@@ -413,6 +413,7 @@ def state(uid: int) -> dict | None:
         "track": item.get("name"),
         "artist": ", ".join(a["name"] for a in item.get("artists", [])),
         "album_id": album_id,
+        "track_album_id": "sp_" + alb["id"] if alb.get("id") else None,   # the song's own album (on a playlist, each song has its own)
         "album": alb.get("name"),
         "image": (alb.get("images") or [{}])[0].get("url"),
         "device": (s.get("device") or {}).get("name"),

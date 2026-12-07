@@ -215,6 +215,14 @@ fun SettingsSheet(vm: AppViewModel) {
                     if (vm.phoneAllowed) vm.enablePhoneMusic() else askForMusic.launch(PhoneMusic.PERMISSION)
                 }
             }
+            Section("Screen") {
+                Text(
+                    if (vm.keepAwake) "Stays on while Album Viewer is open, for a tablet on a stand."
+                    else "Turns off as it usually does. Keep it on to leave Album Viewer showing what's playing.",
+                    color = Palette.Muted, fontSize = 14.sp,
+                )
+                GhostButton(if (vm.keepAwake) "Let it turn off" else "Keep it on", Modifier.padding(top = 10.dp)) { vm.keepScreenOn(!vm.keepAwake) }
+            }
             val demo = vm.status?.demo
             if (me?.admin == true) Section("Demo shelf") {
                 Text(

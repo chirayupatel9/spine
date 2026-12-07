@@ -109,9 +109,10 @@ data class SpotifyState(
     @SerialName("duration_ms") val durationMs: Long? = null,
     val track: String? = null,
     val artist: String? = null,
-    @SerialName("album_id") val albumId: String? = null,
+    @SerialName("album_id") val albumId: String? = null,              // what it plays from: an album or a playlist
+    @SerialName("track_album_id") val trackAlbumId: String? = null,   // the song's own album
     val album: String? = null,
-    val image: String? = null,
+    val image: String? = null,                                         // the song's own cover
     val device: String? = null,
     @SerialName("device_id") val deviceId: String? = null,
     @SerialName("device_type") val deviceType: String? = null,

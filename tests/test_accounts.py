@@ -320,6 +320,10 @@ def test_spotify_plays_on_the_speaker_you_pick(main, fake_spotify, monkeypatch):
     assert calls[-1][:2] == ("PUT", "/me/player") and json.loads(calls[-1][2]) == {"device_ids": ["pc1"], "play": True}
     st = c.get("/api/spotify/state").json()
     assert (st["device"], st["device_id"], st["device_type"], st["album_id"]) == ("Pixel 8", "phone1", "Smartphone", "sp_" + ALBUM["id"])
+    # From a playlist: it's the playlist that plays, but the song keeps its own album (and cover)
+    playing["context"] = {"uri": "spotify:playlist:PL1"}
+    st = c.get("/api/spotify/state").json()
+    assert (st["album_id"], st["track_album_id"]) == ("pl_PL1", "sp_" + ALBUM["id"])
 
 
 def test_spotify_says_why_it_turns_a_friend_away(main, monkeypatch):

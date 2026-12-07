@@ -98,6 +98,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var showSettings by mutableStateOf(false)
     var showPlayer by mutableStateOf(false)   // the full-screen player
     var wallMode by mutableStateOf(false)
+    /** The screen stays on while Album Viewer is open: on a tablet unless turned off in Settings (on a
+     *  stand it's a now-playing screen), on a phone if turned on. Wall mode keeps it on regardless. */
+    var keepAwake by mutableStateOf(prefs.getBoolean("keepAwake", app.resources.configuration.smallestScreenWidthDp >= 600))
+        private set
+    fun keepScreenOn(on: Boolean) { keepAwake = on; prefs.edit().putBoolean("keepAwake", on).apply() }
     var message by mutableStateOf<String?>(null)
 
     // what's playing (mirrors the background player, or Spotify)
@@ -616,12 +621,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         duration = s.durationMs ?: 0L
         shuffleOn = s.shuffle == true
         repeatMode = when (s.repeat) { "context" -> Player.REPEAT_MODE_ALL; "track" -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
-        val mine = albums.firstOrNull { it.id == s.albumId }
-        nowArt = mine?.art?.let(::artUrl) ?: s.image   // the server's copy of the cover, so it doesn't load twice
+        // The song's own cover, not the playlist's: from the shelf when its album is there (the
+        // server's copy, so it doesn't load twice), else from Spotify.
+        val ownAlbum = albums.firstOrNull { it.id == s.trackAlbumId && it.kind != "playlist" }
+        nowArt = ownAlbum?.art?.let(::artUrl) ?: s.image
         NowPlayingWidget.show(getApplication(), nowTitle, nowArtist, isPlaying, spotify = true, art = nowArt)
-        if (s.albumId != null && s.albumId != nowAlbumId) {
+        if (s.albumId != null && s.albumId != nowAlbumId) {   // what it plays from, album or playlist, comes out of the shelf
             nowAlbumId = s.albumId
-            if (mine != null) openId = mine.id
+            albums.firstOrNull { it.id == s.albumId }?.let { openId = it.id }
         }
     }
 
