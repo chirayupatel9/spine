@@ -15,6 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -84,6 +85,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.imageResource
@@ -97,6 +100,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -132,10 +136,10 @@ private val Rule = Ink.copy(alpha = .12f)
  * turns while the music plays; that, and the line waving, is all that moves on its own. Everything
  * you read stands on the dark wall, set like the back of a sleeve: the song in the serif, the artist
  * in the italic, both on the sleeve's edge. Upright, the words and controls stand under the sleeve;
- * on a wide screen (a tablet, or a phone on its side) beside it, and the record slides out to the
- * right. Either way it's centred on the screen. Paused, the sleeve settles back a little and its light
- * dims, so you can tell from across the room. What lights up (shuffle, repeat, another speaker)
- * takes a colour from the cover.
+ * on a wide screen (a tablet, or a phone on its side) beside it, with as much of what's next as fits
+ * (Beside), and the record slides out to the right. Either way it's centred on the screen. Paused,
+ * the sleeve settles back a little and its light dims, so you can tell from across the room. What
+ * lights up (shuffle, repeat, another speaker) takes a colour from the cover.
  *
  * The button by the track list picks a visualizer instead of the record (VisualizerSheet): then the
  * visualizer is what moves on its own, the record stays in its sleeve, and unless the sleeve is still
@@ -202,6 +206,7 @@ private fun NowPlayingScreen(vm: AppViewModel) {
         // the height left for the sleeve and the controls, under the header
         val room = maxHeight - insets.calculateTopPadding() - insets.calculateBottomPadding() - HeaderHeight
         val wide = maxWidth > maxHeight && maxWidth >= 600.dp
+        val tall = maxHeight >= 480.dp   // a tablet on its side; a phone on its side is shorter, and keeps the phone's sizes
         val cs = if (wide) min(min(maxWidth * .34f, room * .74f), 540.dp) else min(min(maxWidth - 72.dp, room * .44f), 420.dp)
         val gap = min(maxWidth * .06f, 88.dp)   // between the sleeve and the controls, side by side
         Column(
@@ -215,12 +220,13 @@ private fun NowPlayingScreen(vm: AppViewModel) {
                 verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (wide) {
+                    // as much below as the header takes above, so it's centred on the screen (when there's room)
+                    val below = if (room > cs + 160.dp) HeaderHeight else 0.dp
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
                         Stage(vm, cs, tint, accent, wide = true, look = look)
-                        Column(Modifier.width(400.dp)) { Controls(vm, accent, tint, big = true, thumb = !look.sleeve); UpNext(vm, most = 4) }
+                        Beside(vm, height = max(room - below, 0.dp), most = 4) { Controls(vm, accent, tint, big = tall, thumb = !look.sleeve) }
                     }
-                    // as much below as the header takes above, so it's centred on the screen (when there's room)
-                    if (room > cs + 160.dp) Spacer(Modifier.height(HeaderHeight))
+                    Spacer(Modifier.height(below))
                 } else {
                     Stage(vm, cs, tint, accent, wide = false, look = look)
                     Spacer(Modifier.height(30.dp))
@@ -544,15 +550,92 @@ private fun SeekBar(vm: AppViewModel) {
     }
 }
 
-/** What plays next, set like the track list on the back of a sleeve. On a wide screen only the next
- *  few, so the column stays level with the sleeve. */
+/**
+ * Beside the sleeve on a wide screen: the controls, then what plays next, as much of it as there's
+ * room for under them in the given height. On a tablet that's the next few; on a phone on its side,
+ * none. So the column is never taller than the screen, and never pushes the sleeve off it. If even the
+ * controls don't fit (a small phone on its side, or large text), they scroll on their own, fading into
+ * the wall at the edge where there's more, and the sleeve stays where it is.
+ */
+@Composable
+private fun Beside(vm: AppViewModel, height: Dp, most: Int, controls: @Composable ColumnScope.() -> Unit) {
+    val q = vm.upNext
+    val scroll = rememberScrollState()
+    SubcomposeLayout(Modifier.width(400.dp).heightIn(max = height).fadeEdges(scroll).verticalScroll(scroll)) { c ->
+        val loose = c.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+        fun part(key: Any, content: @Composable () -> Unit) = subcompose(key, content).single().measure(loose)
+        val top = part("controls") { Column { controls() } }
+        val left = height.roundToPx() - top.height   // the height left under the controls
+        // the heading and as many whole songs as fit in it, then a line for the rest
+        val heading = if (q.isEmpty()) null else part("heading") { NextHeading() }
+        val songs = mutableListOf<Placeable>()
+        var used = heading?.height ?: 0
+        for ((i, t) in q.take(most).withIndex()) {
+            val song = part("song" to i) { NextSong(vm, t) }
+            if (used + song.height > left) break
+            songs += song; used += song.height
+        }
+        fun more(): Placeable? {
+            val n = q.size - songs.size
+            return if (songs.isEmpty() || n == 0) null else part("more" to n) { NextMore(n) }
+        }
+        var more = more()
+        if (more != null && used + more.height > left) {   // no room for that line: one song fewer
+            used -= songs.removeAt(songs.lastIndex).height
+            more = more()
+        }
+        val shown = if (songs.isEmpty()) listOf(top) else listOfNotNull(top, heading) + songs + listOfNotNull(more)
+        val total = shown.sumOf { it.height }
+        // when it scrolls, a little room after its end, so scrolled all the way it isn't against the screen's edge
+        val end = if (total > height.roundToPx()) 16.dp.roundToPx() else 0
+        layout(c.maxWidth, total + end) {
+            var y = 0
+            for (p in shown) { p.place(0, y); y += p.height }
+        }
+    }
+}
+
+/** Where a column scrolls, it fades into the wall at an edge with more beyond it: fully once there's
+ *  a fade's length to go, less as it nears the end. */
+private fun Modifier.fadeEdges(scroll: ScrollState): Modifier = this
+    .graphicsLayer { compositingStrategy = if (scroll.maxValue > 0) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
+    .drawWithContent {
+        drawContent()
+        if (scroll.maxValue == 0) return@drawWithContent
+        val l = min(32.dp.toPx(), size.height / 4)
+        val above = (scroll.value / l).coerceIn(0f, 1f)
+        val beyond = ((scroll.maxValue - scroll.value) / l).coerceIn(0f, 1f)
+        val f = l / size.height
+        drawRect(
+            Brush.verticalGradient(0f to Color.Black.copy(alpha = 1f - above), f to Color.Black, 1f - f to Color.Black, 1f to Color.Black.copy(alpha = 1f - beyond)),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+
+/** What plays next, set like the track list on the back of a sleeve: upright, all of it (beside the
+ *  sleeve, Beside shows as much as fits). */
 @Composable
 private fun UpNext(vm: AppViewModel, most: Int) {
     val q = vm.upNext
     if (q.isEmpty()) return
-    Box(Modifier.fillMaxWidth().padding(top = 26.dp).height(1.dp).background(Rule))
-    Text("Up next", color = Ash, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 15.sp, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
-    for (t in q.take(most)) {
+    NextHeading()
+    for (t in q.take(most)) NextSong(vm, t)
+    if (q.size > most) NextMore(q.size - most)
+}
+
+/** A rule, then "Up next". */
+@Composable
+private fun NextHeading() {
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().padding(top = 26.dp).height(1.dp).background(Rule))
+        Text("Up next", color = Ash, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 15.sp, modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
+    }
+}
+
+/** One song to come, with a rule under it: tap to play it. */
+@Composable
+private fun NextSong(vm: AppViewModel, t: QueueItem) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable { vm.playQueueItem(t.index) }.padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -563,8 +646,13 @@ private fun UpNext(vm: AppViewModel, most: Int) {
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Rule))
     }
-    if (q.size > most) Text(
-        "and ${q.size - most} more", color = Ash, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 14.sp,
+}
+
+/** How many more come after the songs shown. */
+@Composable
+private fun NextMore(n: Int) {
+    Text(
+        "and $n more", color = Ash, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 14.sp,
         modifier = Modifier.padding(top = 10.dp, start = 4.dp),
     )
 }
