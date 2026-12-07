@@ -2129,7 +2129,7 @@ const Sig = {
         x += v * h;
       }
       this.ndl[c] = x; this.ndlV[c] = v;
-      this.lamp[c] = vu > 1 ? .6 : Math.max(0, this.lamp[c] - dt);
+      this.lamp[c] = vu > 3 ? .6 : Math.max(0, this.lamp[c] - dt);   // past the end of the scale: a peak, not every loud bar
     });
   },
 };

@@ -9,6 +9,11 @@
     <!-- music on this phone, once you turn it on in Settings -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- the full player's visualizers can listen to the room while Spotify plays, if you choose it:
+         asked for only then, used only while the player is on screen, never recorded -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- ...and the app is still for phones and tablets without a microphone -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <!-- Spotify on this phone (opened so the phone shows up as a Spotify speaker), and Android's
          own output switcher (the speaker button while your own music plays) -->

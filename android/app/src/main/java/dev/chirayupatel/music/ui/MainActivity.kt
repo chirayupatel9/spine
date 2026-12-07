@@ -64,6 +64,8 @@ class MainActivity : ComponentActivity() {
     // Spotify's state is only asked for while the app is on screen.
     override fun onStart() { super.onStart(); vm.onForeground(true) }
     override fun onStop() { vm.onForeground(false); super.onStop() }
+    // The microphone may have been allowed in Android's settings while the app was away.
+    override fun onResume() { super.onResume(); vm.checkMicrophone() }
 
     /** Wall mode: no system bars (and the screen stays awake, below). */
     private fun applyWallMode(on: Boolean) {

@@ -169,6 +169,7 @@ fun ShelfScreen(vm: AppViewModel) {
     AlbumSheet(vm)
     SettingsSheet(vm)
     SpeakerSheet(vm)
+    VisualizerSheet(vm)
 }
 
 /* ---------------------------------------------------------------- top bar */

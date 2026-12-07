@@ -10,11 +10,11 @@ import androidx.compose.ui.unit.dp
 
 /** The same 24x24 icons as the web app's sprite. */
 object AvIcons {
-    private fun icon(name: String, fill: List<String> = emptyList(), stroke: List<String> = emptyList()): ImageVector {
+    private fun icon(name: String, fill: List<String> = emptyList(), stroke: List<String> = emptyList(), width: Float = 1.6f): ImageVector {
         val b = ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
         for (d in fill) b.addPath(pathData = addPathNodes(d), fill = SolidColor(Color.White))
         for (d in stroke) b.addPath(
-            pathData = addPathNodes(d), stroke = SolidColor(Color.White), strokeLineWidth = 1.6f,
+            pathData = addPathNodes(d), stroke = SolidColor(Color.White), strokeLineWidth = width,
             strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
         )
         return b.build()
@@ -36,6 +36,8 @@ object AvIcons {
     val Down = icon("down", stroke = listOf("M6 9.5l6 6 6-6"))
     val List = icon("list", stroke = listOf("M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"))
     val Repeat = icon("repeat", stroke = listOf("M4.5 10.5V9.5a3 3 0 0 1 3-3h11M15.5 3.5l3 3-3 3M19.5 13.5v1a3 3 0 0 1-3 3h-11M8.5 20.5l-3-3 3-3"))
+    /** The full player's visualizer: four bars of a level meter. */
+    val Visualizer = icon("visualizer", stroke = listOf("M6.5 19V12M10.5 19V6M14.5 19V10M18.5 19V4"), width = 2.2f)
 
     // speakers: where the music plays
     val Speaker = icon("speaker", stroke = listOf(

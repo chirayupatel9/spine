@@ -34,7 +34,8 @@ import java.util.concurrent.Executors
 
 /**
  * Plays local and demo albums in the background: the notification and lock screen get artwork,
- * a position bar and controls; headphones and Bluetooth buttons work; unplugging pauses.
+ * a position bar and controls; headphones and Bluetooth buttons work; unplugging pauses. The full
+ * player's visualizers hear it through [AudioTap].
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
@@ -44,7 +45,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         val client = (application as App).api.client
         val http = OkHttpDataSource.Factory(client)   // sends the sign-in cookie with stream requests
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, TapRenderersFactory(this))   // the visualizers listen in (AudioTap)
             .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),

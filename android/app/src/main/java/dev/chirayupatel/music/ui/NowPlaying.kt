@@ -48,9 +48,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,14 +104,17 @@ import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import dev.chirayupatel.music.R
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.delay
 
 private val HeaderHeight = 56.dp
 // The words: warm white on the dark wall, and the same at 68% for what matters less (7:1 on the wall).
@@ -131,6 +136,10 @@ private val Rule = Ink.copy(alpha = .12f)
  * right. Either way it's centred on the screen. Paused, the sleeve settles back a little and its light
  * dims, so you can tell from across the room. What lights up (shuffle, repeat, another speaker)
  * takes a colour from the cover.
+ *
+ * The button by the track list picks a visualizer instead of the record (VisualizerSheet): then the
+ * visualizer is what moves on its own, the record stays in its sleeve, and unless the sleeve is still
+ * on the stage (Colours), a small copy of it sits beside the song's name.
  */
 @Composable
 fun NowPlaying(vm: AppViewModel) {
@@ -148,6 +157,8 @@ private fun NowPlayingScreen(vm: AppViewModel) {
     val color = parseColor(album?.color, Color(0xFF2A2622))
     val tint by animateColorAsState(color, tween(700), label = "tint")
     val accent by animateColorAsState(accentOf(color), tween(700), label = "accent")
+    val motion = motionAllowed()
+    val look = lookOf(vm.visMode, vm.visOwn, vm.visDeaf, vm.canHear, vm.micAllowed, motion)
     val density = LocalDensity.current
     val scroll = rememberScrollState()
     var pull by remember { mutableFloatStateOf(0f) }   // how far it has been pulled down
@@ -197,7 +208,7 @@ private fun NowPlayingScreen(vm: AppViewModel) {
             Modifier.fillMaxSize().verticalScroll(scroll).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Header(vm, from = album?.title ?: vm.nowFrom, onShelf = album != null)
+            Header(vm, from = album?.title ?: vm.nowFrom, onShelf = album != null, accent = accent)
             // Centred in what's left of the screen; it scrolls instead when there isn't room.
             Column(
                 Modifier.fillMaxWidth().heightIn(min = room),
@@ -205,16 +216,16 @@ private fun NowPlayingScreen(vm: AppViewModel) {
             ) {
                 if (wide) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-                        Stage(vm, cs, tint, wide = true)
-                        Column(Modifier.width(400.dp)) { Controls(vm, accent, big = true); UpNext(vm, most = 4) }
+                        Stage(vm, cs, tint, accent, wide = true, look = look)
+                        Column(Modifier.width(400.dp)) { Controls(vm, accent, tint, big = true, thumb = !look.sleeve); UpNext(vm, most = 4) }
                     }
                     // as much below as the header takes above, so it's centred on the screen (when there's room)
                     if (room > cs + 160.dp) Spacer(Modifier.height(HeaderHeight))
                 } else {
-                    Stage(vm, cs, tint, wide = false)
+                    Stage(vm, cs, tint, accent, wide = false, look = look)
                     Spacer(Modifier.height(30.dp))
                     // as wide as the sleeve, so the words start on its edge (wide enough for the controls)
-                    Column(Modifier.width(max(cs, 300.dp))) { Controls(vm, accent, big = false); UpNext(vm, most = 60) }
+                    Column(Modifier.width(max(cs, 300.dp))) { Controls(vm, accent, tint, big = false, thumb = !look.sleeve); UpNext(vm, most = 60) }
                     Spacer(Modifier.height(20.dp))
                 }
             }
@@ -286,77 +297,139 @@ fun accentOf(c: Color): Color {
     return Color(ColorUtils.HSLToColor(hsl))
 }
 
-/** The chevron, where it's playing from ("from Head Hunters"), and the album's tracks. */
+/** The chevron, where it's playing from ("from Head Hunters"), the visualizer, and the album's tracks. */
 @Composable
-private fun Header(vm: AppViewModel, from: String, onShelf: Boolean) {
+private fun Header(vm: AppViewModel, from: String, onShelf: Boolean, accent: Color) {
     Row(Modifier.fillMaxWidth().height(HeaderHeight), verticalAlignment = Alignment.CenterVertically) {
         IconButton(AvIcons.Down, "Close the player", tint = Ink, size = 48.dp, iconSize = 26.dp) { vm.showPlayer = false }
+        Spacer(Modifier.size(48.dp))   // as wide as the visualizer button, so where it's from stays centred
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             if (from.isNotBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("from ", color = Ash, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 15.sp, maxLines = 1)
                 Text(from, color = Ink, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        VisualizerButton(vm, accent)
         // the album's tracks: only when it's on the shelf
         if (onShelf) IconButton(AvIcons.List, "Album and tracks", tint = Ink, size = 48.dp, iconSize = 24.dp) { vm.nowAlbumId?.let { vm.openSheet(it) } }
         else Spacer(Modifier.size(48.dp))
     }
 }
 
+/** Opens the choice of visualizer. In the cover's colour when one is chosen, with a dot while the
+ *  microphone is listening. */
+@Composable
+private fun VisualizerButton(vm: AppViewModel, accent: Color) {
+    val label = if (vm.micListening) "Visualizer, listening through the microphone" else "Visualizer"
+    Box(Modifier.size(48.dp).pressable(label) { vm.visSheet = true }.clip(CircleShape), contentAlignment = Alignment.Center) {
+        Icon(AvIcons.Visualizer, label, tint = if (vm.visMode != VisMode.RECORD) accent else Ink, modifier = Modifier.size(24.dp))
+        if (vm.micListening) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(6.dp).background(accent, CircleShape))
+    }
+}
+
 /** The sleeve in front of its record, with the wall lit around it. Once the screen is up, the record
  *  comes out of the sleeve: up out of the top (upright), or out to the right (wide). It turns while the
- *  music plays. Paused, the sleeve settles back a little and its light dims. */
+ *  music plays. Paused, the sleeve settles back a little and its light dims.
+ *
+ *  With a visualizer chosen, the stage shows that instead, in the same place, and the light on the
+ *  wall stays, fainter. Colours keeps the sleeve (its record back inside) and lights the wall around it
+ *  with the cover's own colours, moving. */
 @Composable
-private fun Stage(vm: AppViewModel, cs: Dp, tint: Color, wide: Boolean) {
-    var out by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { delay(220); out = true }
+private fun Stage(vm: AppViewModel, cs: Dp, tint: Color, accent: Color, wide: Boolean, look: Look) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { delay(220); shown = true }
+    val out = shown && look.kind == Kind.RECORD   // behind the colours, the record stays in its sleeve
     val f by animateFloatAsState(if (out) 1f else 0f, tween(500, easing = OpenEasing), label = "out")
     val scale by animateFloatAsState(if (vm.isPlaying) 1f else .9f, spring(dampingRatio = .78f, stiffness = 240f), label = "playing")
-    val lit by animateFloatAsState(if (vm.isPlaying) 1f else .5f, tween(700), label = "lit")
+    val litState = animateFloatAsState(if (vm.isPlaying) 1f else .5f, tween(700), label = "lit")
+    val lit by litState
     val shape = RoundedCornerShape(10.dp)
     val cover = Modifier.shadow(30.dp, shape).clip(shape).background(tint)
     val w = if (wide) cs * 1.25f else cs
     val h = if (wide) cs else cs * 1.19f
     val swipe = rememberSongSwipe()   // sideways: the next song, or the one before
+    val motion = motionAllowed()
+
+    // The visualizers' sound, once a frame, and the microphone while it's needed: only while the app is
+    // on screen (with the player left open in the background, the player's sound isn't copied either).
+    val sound = remember { Sound() }
+    val tick = remember { mutableIntStateOf(0) }
+    val onScreen = onScreen()
+    if (look.kind != Kind.RECORD && onScreen) ListenEachFrame(sound, tick, look, bandCount(look, wide), vm.isPlaying, vm.microphone)
+    MicrophoneWhileShown(vm, look.hearing == Hearing.MICROPHONE && look.kind != Kind.RECORD && onScreen)
+    val tiny = rememberTinyCover(if (look.kind == Kind.COLOURS || look.kind == Kind.PARTICLES) vm.nowArt else null)
+    val tones = tonesOf(tint, accent, look.colour, tiny?.palette, own = look.more != null)
+    // Colours: the moving light takes over from the still one once it has the cover, and not before
+    // (with no cover yet, or offline, the light around the sleeve stays as it was)
+    val washing by animateFloatAsState(if (look.kind == Kind.COLOURS && tiny != null) 1f else 0f, tween(700), label = "wash")
+
     Box(Modifier.size(w, h).graphicsLayer { scaleX = scale; scaleY = scale }.songSwipe(swipe, vm::next, vm::prev), contentAlignment = Alignment.Center) {
-        Glow(vm.nowArt, Modifier.requiredSize(max(w, h) * 1.84f).graphicsLayer { alpha = lit })
+        val glow = Modifier.requiredSize(max(w, h) * 1.84f)
+        if (washing < 1f) Glow(vm.nowArt, glow.graphicsLayer { alpha = litState.value * (if (look.sleeve) 1f else .6f) * (1f - washing) })
+        if (washing > 0f) Wash(tiny, sound, tick, vm.isPlaying, { litState.value * washing }, motion, glow)
         Box(Modifier.size(w, h).graphicsLayer { translationX = swipe.x; alpha = 1f - min(1f, abs(swipe.x) / size.width) * .55f }) {
-            if (wide) {
-                Vinyl(
-                    vm.nowArt, tint, spinning = out && vm.isPlaying, onTap = vm::toggle,
-                    modifier = Modifier.offset(cs * .03f, cs * .03f).size(cs * .94f).graphicsLayer { translationX = (cs * (.125f + .125f * f)).toPx() },
-                )
-                AsyncImage(
-                    model = vm.nowArt, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(cs).graphicsLayer { translationX = (cs * .125f * (1f - f)).toPx() }.then(cover),
-                )
-            } else {
-                val rise = cs * .19f   // how far the record shows above the sleeve
-                Vinyl(
-                    vm.nowArt, tint, spinning = out && vm.isPlaying, onTap = vm::toggle,
-                    modifier = Modifier.offset(cs * .05f, rise + cs * .05f).size(cs * .9f).graphicsLayer { translationY = -((rise + cs * .05f) * f).toPx() },
-                )
-                AsyncImage(
-                    model = vm.nowArt, contentDescription = null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.offset(y = rise).size(cs).then(cover),
+            Crossfade(look.kind, animationSpec = tween(260), label = "stage") { kind ->
+                if (kind == Kind.RECORD || kind == Kind.COLOURS) Box(Modifier.size(w, h)) {
+                    if (wide) {
+                        Vinyl(
+                            vm.nowArt, tint, spinning = out && vm.isPlaying, onTap = vm::toggle,
+                            modifier = Modifier.offset(cs * .03f, cs * .03f).size(cs * .94f).graphicsLayer { translationX = (cs * (.125f + .125f * f)).toPx() },
+                        )
+                        AsyncImage(
+                            model = vm.nowArt, contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(cs).graphicsLayer { translationX = (cs * .125f * (1f - f)).toPx() }.then(cover),
+                        )
+                    } else {
+                        val rise = cs * .19f   // how far the record shows above the sleeve
+                        Vinyl(
+                            vm.nowArt, tint, spinning = out && vm.isPlaying, onTap = vm::toggle,
+                            modifier = Modifier.offset(cs * .05f, rise + cs * .05f).size(cs * .9f).graphicsLayer { translationY = -((rise + cs * .05f) * f).toPx() },
+                        )
+                        AsyncImage(
+                            model = vm.nowArt, contentDescription = null, contentScale = ContentScale.Crop,
+                            modifier = Modifier.offset(y = rise).size(cs).then(cover),
+                        )
+                    }
+                } else Visualizer(
+                    look.copy(kind = kind), sound, tick, tones, vm.nowArt, tint,
+                    playing = vm.isPlaying, lit = { (litState.value - .5f) * 2f }, wide = wide, motion = motion, onTap = vm::toggle,
+                    modifier = Modifier.size(w, h),
                 )
             }
         }
     }
 }
 
-/** The song and its artist, set like the back of a sleeve; where it is in the song; the controls; and where it's playing. */
-@OptIn(ExperimentalFoundationApi::class)
+/** The microphone listens only while it's wanted (on screen); it stops the moment it isn't (and with
+ *  it Android's microphone light). */
 @Composable
-private fun ColumnScope.Controls(vm: AppViewModel, accent: Color, big: Boolean) {
-    Text(
-        vm.nowTitle, color = Ink, fontFamily = FontFamily.Serif, fontSize = if (big) 38.sp else 29.sp, lineHeight = if (big) 42.sp else 33.sp, maxLines = 1,
-        modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000),   // a long title scrolls
-    )
-    Text(
-        vm.nowArtist, color = Ash, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = if (big) 19.sp else 17.sp,
-        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-    )
+private fun MicrophoneWhileShown(vm: AppViewModel, on: Boolean) {
+    DisposableEffect(on) {
+        if (on) vm.listen(true)
+        onDispose { if (on) vm.listen(false) }
+    }
+}
+
+/** Whether the app is on screen (started), not left in the background. */
+@Composable
+private fun onScreen(): Boolean {
+    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    return state.isAtLeast(Lifecycle.State.STARTED)
+}
+
+/** The song and its artist, set like the back of a sleeve; where it is in the song; the controls; and
+ *  where it's playing. While a visualizer has the stage, a small copy of the sleeve sits beside the song. */
+@Composable
+private fun ColumnScope.Controls(vm: AppViewModel, accent: Color, tint: Color, big: Boolean, thumb: Boolean) {
+    if (thumb) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val shape = RoundedCornerShape(6.dp)
+        AsyncImage(
+            model = vm.nowArt, contentDescription = null, contentScale = ContentScale.Crop,
+            modifier = Modifier.size(if (big) 56.dp else 44.dp).shadow(8.dp, shape).clip(shape).background(tint),
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) { SongLines(vm, big) }
+    } else SongLines(vm, big)
     Spacer(Modifier.height(if (big) 18.dp else 12.dp))
     SeekBar(vm)
     Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -375,6 +448,20 @@ private fun ColumnScope.Controls(vm: AppViewModel, accent: Color, big: Boolean) 
         ) { vm.cycleRepeat() }
     }
     Box(Modifier.padding(top = 14.dp)) { SpeakerPill(vm, accent) }
+}
+
+/** The song in the serif, the artist under it in the italic. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SongLines(vm: AppViewModel, big: Boolean) {
+    Text(
+        vm.nowTitle, color = Ink, fontFamily = FontFamily.Serif, fontSize = if (big) 38.sp else 29.sp, lineHeight = if (big) 42.sp else 33.sp, maxLines = 1,
+        modifier = Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 2000),   // a long title scrolls
+    )
+    Text(
+        vm.nowArtist, color = Ash, fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontSize = if (big) 19.sp else 17.sp,
+        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    )
 }
 
 /** Where it's playing: this phone (or the headphones on it), or another speaker, lit in the cover's

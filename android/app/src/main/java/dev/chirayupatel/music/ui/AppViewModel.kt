@@ -24,6 +24,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import dev.chirayupatel.music.App
+import dev.chirayupatel.music.device.Microphone
 import dev.chirayupatel.music.device.PhoneMusic
 import dev.chirayupatel.music.device.Speakers
 import dev.chirayupatel.music.device.YouTubeMusic
@@ -104,6 +105,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     fun keepScreenOn(on: Boolean) { keepAwake = on; prefs.edit().putBoolean("keepAwake", on).apply() }
     var message by mutableStateOf<String?>(null)
+
+    /* ------------------------------------------------ the full player's visualizer (Visualizer.kt)
+       Saved on this device: which one, Your own's shape, colour, motion and amount, and what to do
+       when the app can't hear the music (Spotify plays in its own app). */
+    var visMode by mutableStateOf(VisMode.of(prefs.getString("vis_mode", null))); private set
+    var visOwn by mutableStateOf(
+        OwnVis(
+            shape = VisShape.of(prefs.getString("vis_own_shape", null)),
+            colour = prefs.getString("vis_own_colour", null)?.takeIf { c -> VisSwatches.any { it.first == c } } ?: "cover",
+            calm = prefs.getString("vis_own_motion", null) == "calm",
+            more = prefs.getString("vis_own_amount", null) != "fewer",
+        ),
+    ); private set
+    var visDeaf by mutableStateOf(Deaf.of(prefs.getString("vis_deaf", null))); private set
+    var visSheet by mutableStateOf(false)
+    fun chooseVis(m: VisMode) { visMode = m; prefs.edit().putString("vis_mode", m.key).apply() }
+    fun chooseOwn(o: OwnVis) {
+        visOwn = o
+        prefs.edit().putString("vis_own_shape", o.shape.key).putString("vis_own_colour", o.colour)
+            .putString("vis_own_motion", if (o.calm) "calm" else "lively").putString("vis_own_amount", if (o.more) "more" else "fewer").apply()
+    }
+    fun chooseDeaf(d: Deaf) { visDeaf = d; prefs.edit().putString("vis_deaf", d.key).apply() }
+    /** The app hears what it plays itself; Spotify plays in Spotify's app. */
+    val canHear: Boolean get() = !spotifyMode
+    /** The room, for a visualizer while Spotify plays, if you've chosen it (and allowed it). */
+    private val main = ContextCompat.getMainExecutor(app)
+    val microphone: Microphone = Microphone(app, ::micChanged)
+    /** True while the microphone is really listening (the dot on the visualizer button). */
+    var micListening by mutableStateOf(false); private set
+    private fun micChanged() { main.execute { micListening = microphone.listening } }
+    fun listen(on: Boolean) { if (on) microphone.start() else microphone.stop() }
+    /** Whether Android lets the app use the microphone: read again whenever the app comes back to the
+     *  screen (it may have been allowed in Android's settings meanwhile) and after asking. */
+    var micAllowed by mutableStateOf(Microphone.allowed(app)); private set
+    fun checkMicrophone() { micAllowed = Microphone.allowed(getApplication()) }
 
     // what's playing (mirrors the background player, or Spotify)
     var nowAlbumId by mutableStateOf<String?>(null); private set
@@ -240,7 +276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         api.signOut()
         withContext(Dispatchers.IO) { cacheFile.delete() }
         serverAlbums = emptyList(); orderIds = emptyList(); me = null
-        loaded = false; openId = null; sheet = null; showSettings = false; showPlayer = false
+        loaded = false; openId = null; sheet = null; showSettings = false; showPlayer = false; visSheet = false
         nowAlbumId = null; nowTitle = ""; spotifyMode = false; upNext = emptyList()
         chosenDeviceId = null; pending = null; speakerSheet = false
         NowPlayingWidget.clear(getApplication())
@@ -731,6 +767,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun handle(e: IOException) { if (e is NotSignedIn) signedIn = false else message = e.message }
 
     override fun onCleared() {
+        microphone.stop()
         stopWatching()
         controllerFuture?.let { MediaController.releaseFuture(it) }
         super.onCleared()
