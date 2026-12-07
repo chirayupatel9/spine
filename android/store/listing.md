@@ -46,3 +46,6 @@ Username: none. Password: the server's `REVIEW_PASSWORD` (README, "Signing in"),
 
 Instructions:
 On the sign-in screen, tap "Use a password" (bottom right), enter the password, and tap Sign in. No username is needed. This signs in to an account made for app review, with the demo shelf: 34 albums with 30-second previews. Tap a spine to take the album out and play it; tap the bar at the bottom for the full-screen player. Music saved on the device appears after allowing access to audio files. Connecting YouTube needs a YouTube account of your own (read-only access), and Spotify works only for accounts the developer has invited (Spotify's limit for apps in development); neither is needed to use the app.
+
+## Foreground service (media playback) declaration
+Video link: `background-playback.mp4` in this folder, pinned to its commit on GitHub. Recorded in the Android emulator against a local server with the demo shelf: an album plays, the full player, Home, the media controls in Quick Settings (pause, play), and Android's "Active apps" list showing Album Viewer playing in the background.
