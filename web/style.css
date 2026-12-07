@@ -369,6 +369,52 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
 .dev-list .tick { width: 22px; height: 22px; flex: none; }
 .dev-list .hint { padding: 10px 12px; }
 .sheet.speakers .hint { margin: 4px 0 10px; }
+.vh { position: absolute !important; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* the visualizer picker: what the full player's stage shows (app.js: VisSheet). Chosen things are
+   outlined in the cover's colour (--vis-accent); every choice applies at once, behind the sheet. */
+.vis .panel { width: min(560px, 94vw); container-type: inline-size; color-scheme: dark; }
+.vis h2 { margin-bottom: 10px; }
+.vis fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.vis legend:not(.vh) { float: left; width: 100%; padding: 0; margin: 0 0 8px; font: italic 400 15px/1.3 var(--serif); color: rgba(243,239,233,.74); }   /* floated: an ordinary heading, not set into the border */
+.vis legend:not(.vh) + * { clear: left; }
+.vis input[type="radio"]:not(.vis-opt input) { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+#visCalm { margin: -4px 0 12px; }
+.vis-modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@container (min-width: 428px) { .vis-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.vis-tile {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; min-height: 88px; padding: 12px 4px 10px;
+  border-radius: 12px; box-shadow: inset 0 0 0 1px var(--line); color: rgba(243,239,233,.7); cursor: pointer;
+  transition: box-shadow 150ms var(--ease-out), color 150ms var(--ease-out), background-color 150ms var(--ease-out);
+}
+.vis-tile svg { width: 48px; height: 36px; flex: none; }
+.vis-tile span { font-size: 13px; line-height: 1.2; color: rgba(243,239,233,.8); text-align: center; }
+.vis-tile:has(input:checked) { box-shadow: inset 0 0 0 2px var(--vis-accent, var(--accent)); color: var(--vis-accent, var(--accent)); }
+.vis-tile:has(input:checked) span { color: #f3efe9; }
+.vis label:has(input:focus-visible) { outline: 2px solid var(--vis-accent, var(--accent)); outline-offset: 2px; }
+.vis-own { margin-top: 18px; display: flex; flex-direction: column; gap: 16px; }
+.vis-seg .opts { display: flex; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(255,255,255,.05); }
+.vis-seg label { flex: 1; min-width: 0; position: relative; border-radius: 9px; cursor: pointer; }
+.vis-seg span {
+  display: grid; place-items: center; min-height: 40px; padding: 0 4px; border-radius: 9px; font-size: 13.5px; color: rgba(243,239,233,.72);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+.vis-seg input:checked + span { background: rgba(255,255,255,.12); color: #f3efe9; }
+.vis-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.vis-sw .opts { display: grid; grid-template-columns: repeat(4, 44px); justify-content: space-between; row-gap: 4px; }
+@container (min-width: 428px) { .vis-sw .opts { grid-template-columns: repeat(8, 44px); } }
+.vis-sw label { position: relative; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; cursor: pointer; }
+.vis-sw span { width: 32px; height: 32px; border-radius: 50%; background: var(--c); overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); transition: box-shadow 150ms var(--ease-out); }
+.vis-sw span img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vis-sw input:checked + span { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px #f3efe9; }
+.vis-deaf { margin-top: 22px; padding-top: 16px !important; border-top: 1px solid var(--line) !important; }
+.vis-deaf > .hint { margin: -2px 0 6px; }
+.vis-opt { display: flex; align-items: flex-start; gap: 12px; min-height: 48px; padding: 11px 2px; cursor: pointer; border-radius: 10px; }
+.vis-opt input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--vis-accent, var(--accent)); }
+.vis-opt span { min-width: 0; }
+.vis-opt b { display: block; font-weight: 500; font-size: 15px; line-height: 20px; }
+.vis-opt small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.vis-err { margin: 6px 0 0; color: #f3c3b5; }
 
 #toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); background: #f4f1ea; color: #111; padding: 10px 16px; border-radius: 8px; z-index: 40; font-size: 14px; max-width: 90vw; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 #toast, #scanToast { opacity: 0; translate: 0 6px; transition: opacity 150ms var(--ease-out), translate 150ms var(--ease-out); }
@@ -414,16 +460,25 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
   transition: opacity 900ms var(--ease-in-out);
 }
 .np-art.on { opacity: .85; }
-.np-inner {
-  position: relative; height: 100%; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+.np-inner {   /* scrolls up and down only: the glow reaching past the sides must never pan it sideways */
+  position: relative; height: 100%; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
   display: flex; flex-direction: column; align-items: center;
   padding: max(8px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
 }
 .np-inner::-webkit-scrollbar { display: none; }
-.np-head { width: 100%; max-width: 560px; display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; align-items: center; min-height: 56px; flex: none; }
+/* the chevron on the left; the visualizer and the album's tracks on the right; between them, centred,
+   where it's playing from */
+.np-head { width: 100%; max-width: 560px; display: grid; grid-template-columns: 96px minmax(0, 1fr) 96px; align-items: center; min-height: 56px; flex: none; }
 .np-head .icon { color: var(--ink); width: 48px; height: 48px; }
-.np-head #npTracks { grid-column: 3; }   /* keeps its corner when there's no "from" line */
+.np-head #npClose { justify-self: start; }
+.np-tools { grid-column: 3; display: flex; justify-content: flex-end; }   /* keeps its corner when there's no "from" line */
 .np-head .icon svg { width: 24px; height: 24px; }
+/* lit in the cover's colour while a visualizer is chosen; a dot while it listens through the microphone */
+.np-head #npVis { position: relative; }
+.np-head #npVis.on { color: var(--np-accent, var(--accent)); }
+.np-head #npVis.mic::after {
+  content: ""; position: absolute; top: 9px; right: 9px; width: 6px; height: 6px; border-radius: 50%; background: var(--np-accent, var(--accent));
+}
 /* where it's playing from, said plainly: "from Head Hunters" */
 .np-from {
   grid-column: 2; margin: 0; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -456,9 +511,53 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
   transition: translate 500ms var(--ease-open);
 }
 .np.out .vinyl { translate: 0 calc(-1 * (var(--rise) + var(--cs) * .05)); }
+/* ---- visualizers (app.js: Vis). np[data-vis] says what the stage shows.
+   The canvas reaches a little past the stage, so particles and glow never meet a hard edge. */
+.np-vis {
+  position: absolute; z-index: 0; pointer-events: none;
+  left: calc(var(--cs) * -.12); top: calc(var(--cs) * -.12); width: calc(100% + var(--cs) * .24); height: calc(100% + var(--cs) * .24);
+  opacity: 0; transition: opacity 260ms var(--ease-out);
+}
+.np.vis-stage .np-vis { opacity: 1; }
+.np.vis-fade .np-vis {   /* particles fade out toward the edges */
+  -webkit-mask: radial-gradient(closest-side, #000 62%, transparent 100%); mask: radial-gradient(closest-side, #000 62%, transparent 100%);
+}
+.np-cover { transition: translate 500ms var(--ease-open), opacity 260ms var(--ease-out); }
+.np .vinyl { transition: translate 500ms var(--ease-open), left 500ms var(--ease-open), top 500ms var(--ease-open), width 500ms var(--ease-open), height 500ms var(--ease-open), opacity 260ms var(--ease-out); }
+/* the sleeve and its record step off the stage for a visualizer (the Ring keeps the record) */
+.np.vis-stage .np-cover, .np.vis-stage .vinyl { opacity: 0; }
+.np.vis-ring .vinyl { opacity: 1; }
+.np.vis-ring .vinyl, .np.vis-ring.out .vinyl {
+  left: 50%; top: 50%; width: calc(var(--cs) * .58); height: calc(var(--cs) * .58); translate: -50% -50%;
+}
+/* the wall stays lit behind a visualizer, a little dimmer */
+.np.vis-stage .np-glow { opacity: .6; }
+.np.vis-stage:not(.playing) .np-glow { opacity: .3; }
+/* Colours: the sleeve stays, its record tucked in, and the light around it is the cover's own colours
+   moving with the music (several soft copies of the cover, turning slowly; app.js moves them) */
+.np.vis-colours.out .vinyl { translate: 0 0; }
+.np-wash { position: absolute; inset: 0; opacity: 0; transition: opacity 700ms var(--ease-in-out); }
+.np.vis-colours .np-wash { opacity: 1; }
+.np.vis-colours .np-art.on { opacity: 0; }
+.np-wash img {
+  position: absolute; left: 50%; top: 50%; width: 100%; height: 100%; object-fit: cover; will-change: transform;
+  transform: translate(-50%, -50%);
+  filter: blur(var(--wash-blur, 72px)) saturate(1.7) brightness(.85);
+}
+.np-wash img + img { mix-blend-mode: screen; opacity: .55; }
+.np-wash img:nth-child(3) { opacity: .45; }
+.np-wash img:nth-child(4) { opacity: .4; }
 .np-body { width: var(--cs); min-width: min(100%, 300px); max-width: 100%; display: flex; flex-direction: column; flex: none; }
 /* Like the back of a sleeve: the song in the serif, its artist in the italic, set left on the sleeve's edge */
-.np-meta { min-width: 0; margin-bottom: 14px; text-align: left; }
+.np-meta { min-width: 0; margin-bottom: 14px; text-align: left; display: flex; align-items: center; gap: 14px; }
+.np-words { flex: 1; min-width: 0; }
+/* with a visualizer on the stage the sleeve steps off it, so a small one sits by the song */
+.np-mini {
+  display: none; flex: none; width: 44px; height: 44px; border-radius: 6px; object-fit: cover; background: var(--np-c);
+  box-shadow: 0 8px 18px -6px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.08);
+}
+.np.vis-stage .np-mini { display: block; }
+@media (min-width: 640px) and (min-aspect-ratio: 5/4) { .np-mini { width: 56px; height: 56px; } }
 #npTitle {
   margin: 0; font: 400 28px/1.12 var(--serif); font-optical-sizing: auto; letter-spacing: -.012em; color: var(--np-ink);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -530,6 +629,7 @@ body.wallmode #screen { flex: none; border-radius: 0; box-shadow: none; }
   .np .vinyl { left: calc(var(--cs) * .03); top: calc(var(--cs) * .03); width: calc(var(--cs) * .94); height: calc(var(--cs) * .94); translate: calc(var(--cs) * .125) 0; }
   .np.out .np-cover { translate: 0 0; }
   .np.out .vinyl { translate: calc(var(--cs) * .25) 0; }
+  .np.vis-colours.out .np-cover, .np.vis-colours.out .vinyl { translate: calc(var(--cs) * .125) 0; }   /* Colours: the record stays in */
   .np-body { max-height: 100%; overflow-y: auto; scrollbar-width: none; padding: 8px 0; margin: 0; }   /* the grid centres it */
   .np-body::-webkit-scrollbar { display: none; }
   #npQueue { max-height: calc(var(--cs) * .42); overflow-y: auto; scrollbar-width: none; }   /* the controls stay level with the cover */
@@ -728,18 +828,18 @@ body.vertical.wallmode #screen { border-radius: 0; }
   /* on another speaker: a line under the bar says where, and opens the speaker list */
   #player .device.remote { display: inline-flex; order: 6; flex-basis: 100%; max-width: none; min-height: 28px; margin-top: -6px; padding: 0 2px; font-size: 12px; font-weight: 500; }
   /* the speaker list rises from the bottom edge, like a phone's own */
-  .sheet.speakers { place-items: end center; }
-  .sheet.speakers .panel { width: 100%; max-width: 560px; border-radius: 18px 18px 0 0; border-bottom: 0; padding-top: 18px; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
-  .sheet.speakers .grab { display: block; }
+  .sheet.speakers, .sheet.drawer { place-items: end center; }
+  .sheet.speakers .panel, .sheet.drawer .panel { width: 100%; max-width: 560px; border-radius: 18px 18px 0 0; border-bottom: 0; padding-top: 18px; padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  .sheet.speakers .grab, .sheet.drawer .grab { display: block; }
   .album-card { grid-template-columns: 1fr; overflow-y: auto; padding: 20px; gap: 16px; }
   .cover-wrap img { max-width: 60vw; margin: 0 auto; }
   #aTracks { overflow: visible; }
 }
 @media (max-width: 860px) and (prefers-reduced-motion: no-preference) {
   /* in from below on the drawer curve; out faster than in; a drag moves it with the finger */
-  .sheet.speakers .panel { opacity: 1; transform: translateY(100%); transition: transform 240ms var(--ease-out); }
-  .sheet.speakers.in .panel { transform: none; transition: transform 420ms var(--ease-open); }
-  .sheet.speakers .panel.dragging { transition: none; }
+  .sheet.speakers .panel, .sheet.drawer .panel { opacity: 1; transform: translateY(100%); transition: transform 240ms var(--ease-out); }
+  .sheet.speakers.in .panel, .sheet.drawer.in .panel { transform: none; transition: transform 420ms var(--ease-open); }
+  .sheet.speakers .panel.dragging, .sheet.drawer .panel.dragging { transition: none; }
 }
 
 /* ------------------------------------------------ the progress line wiggles while the music plays

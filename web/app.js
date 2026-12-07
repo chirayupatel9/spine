@@ -1295,6 +1295,10 @@ const Player = {
       return;
     }
     audio.loop = this.repeat === "one";
+    // Ask to read what plays, so a visualizer can measure it: this site's own files always can be,
+    // and the demo's previews say so (if a server ever says no, it plays again without; see "error").
+    Tap.clean = true; Tap.retried = false;
+    if (audio.crossOrigin !== "anonymous") audio.crossOrigin = "anonymous";
     const start = () => { if (autoplay) audio.play().catch(err => { if (err.name !== "AbortError") toast("Tap play to start (" + err.message + ")"); }); };
     if (this.album.source === "device") {   // read from this computer's disk as it plays
       Device.url(t).then(url => {
@@ -1506,7 +1510,20 @@ audio.addEventListener("pause", () => { if (Player.mode === "browser") { Player.
 audio.addEventListener("loadedmetadata", mediaState);
 audio.addEventListener("seeked", mediaState);
 audio.addEventListener("timeupdate", () => Player.mode === "browser" && audio.duration && Player.ui({ pos: audio.currentTime, dur: audio.duration }));
-audio.addEventListener("error", () => { if (Player.mode === "browser" && audio.src) { toast("Couldn't play this track in the browser, skipping"); setTimeout(() => Player.next(), 800); } });
+audio.addEventListener("error", () => {
+  if (Player.mode !== "browser" || !audio.src) return;
+  // A server that won't let the music be read refuses before any of it plays: play it anyway, without
+  // asking to read it (the visualizer just can't hear it). A failure later on is the network or the
+  // file, and skips as it always did.
+  if (audio.crossOrigin && Tap.foreign(audio.src) && !Tap.retried && !audio.played.length && !(audio.currentTime > 0)) {
+    const wanted = !audio.paused;
+    Tap.retried = true; Tap.clean = false;
+    audio.crossOrigin = null; audio.load(); if (wanted) audio.play().catch(() => {});
+    Vis.apply();
+    return;
+  }
+  toast("Couldn't play this track in the browser, skipping"); setTimeout(() => Player.next(), 800);
+});
 $(".p-progress").addEventListener("click", e => {
   if (!Player.canSeek()) return;
   const r = e.currentTarget.getBoundingClientRect();
@@ -1543,6 +1560,7 @@ const NP = {
     this.isOpen = true;
     this.render();
     reveal(np, true);
+    Vis.wake();   // in the tap that opened it, so the browser lets the sound be measured
     Yt.place();   // YouTube's video rides up with it, onto the stage
     for (const s of ["#topbar", "#room", "#player"]) $(s).inert = true;   // nothing behind it takes focus
     clearTimeout(this.outT);
@@ -1553,6 +1571,7 @@ const NP = {
   close(fromHistory = false) {
     if (!this.isOpen) return;
     this.isOpen = false;
+    Vis.apply();   // nothing is measured (or listened to) while it's away
     clearTimeout(this.outT);
     np.classList.remove("dragging");
     np.style.transform = "";
@@ -1582,6 +1601,7 @@ const NP = {
     if (o.dur !== undefined) $("#npDur").textContent = fmt(o.dur || 0);
     if (o.pos !== undefined && !this.seeking) this.setPos(o.pos, o.dur ?? Player.cur.dur);
     if (o.pos !== undefined || o.dur !== undefined) npBar.classList.toggle("fixed", !Player.canSeek());
+    if (o.title !== undefined || o.playing !== undefined) Vis.apply();
   },
   cover(art) {
     const a = S.byId.get(Player.albumId()) || Player.album;
@@ -1597,6 +1617,7 @@ const NP = {
       else { img.removeAttribute("src"); img.style.visibility = img.id === "npLabel" ? "hidden" : ""; }
     }
     this.backdrop(art);
+    Vis.cover(a?.color, art);
   },
   /* the blurred cover behind everything: the new one fades in over the last once it has loaded */
   backdrop(art) {
@@ -1622,7 +1643,7 @@ const NP = {
   },
   /* The label turns, and so does the faint grain in the grooves: that's what shows above the sleeve. */
   spin(stop = false) {
-    const on = !stop && this.isOpen && np.classList.contains("out") && Player.playing();
+    const on = !stop && this.isOpen && np.classList.contains("out") && Player.playing() && Vis.turns();
     for (const el of $$("#npVinyl .label, #npVinyl .grain")) setSpin(el, on, stop);
   },
   modes() {
@@ -1815,8 +1836,774 @@ function songSwipe(area, movers) {
   area.addEventListener("pointercancel", end(true));
   area.addEventListener("click", e => { if (swallow) { e.stopPropagation(); e.preventDefault(); } }, true);
 }
-songSwipe($("#npStage"), () => [$("#npCover"), $("#npVinyl")]);
+songSwipe($("#npStage"), () => [$("#npCover"), $("#npVinyl"), $("#visCanvas")]);
 songSwipe($("#player"), () => [$("#pCover"), $(".p-meta")]);
+
+/* ======================================================== visualizers
+   What the full player's stage shows: the record, as it always has, or a visualizer drawn from the
+   music. Music this page plays itself (your library, the demo shelf, this computer's files) is heard
+   directly, in browsers that can copy a media element's sound for measuring (Chrome, Edge and the
+   other Chromium browsers): what you hear isn't touched. Spotify plays in Spotify's own player, so
+   the app can't hear it, and neither can other browsers hear this page's music; then, as the person
+   chooses, the stage shows the record, the visualizer moves on its own (gently: it can't know the
+   beat, so it doesn't fake one), or it listens through the microphone. Nothing is recorded: the sound
+   is measured as it arrives and thrown away. */
+
+const VIS_MODES = ["record", "spectrum", "meters", "scope", "ring", "particles", "colours", "own"];
+const VIS_SHAPES = { bars: "spectrum", line: "scope", ring: "ring", particles: "particles", meters: "meters" };
+const VIS_SWATCHES = [["cover", "From the cover"], ["#f3efe9", "Warm white"], ["#f5b94a", "Amber"], ["#f27a9b", "Rose"],
+  ["#a98bf5", "Violet"], ["#6ec3f5", "Sky"], ["#6fe0b5", "Mint"], ["#c7e86a", "Lime"]];
+const INK = [243, 239, 233], WALL = [21, 18, 15], CREAM = [246, 231, 193], CREAM_EDGE = [217, 192, 138];
+// browsers from before 2023 draw rounded rectangles square, rather than not at all
+if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h) { this.rect(x, y, w, h); };
+const WIDE = matchMedia("(min-width: 640px) and (min-aspect-ratio: 5/4)");   // the full player side by side
+
+function visSettings() {
+  const v = store.get("vis", null) || {}, o = v.own || {};
+  const pick = (x, ok, d) => (ok.includes(x) ? x : d);
+  return {
+    mode: pick(v.mode, VIS_MODES, "record"),
+    own: {
+      shape: pick(o.shape, Object.keys(VIS_SHAPES), "bars"), colour: pick(o.colour, VIS_SWATCHES.map(s => s[0]), "cover"),
+      motion: pick(o.motion, ["calm", "lively"], "lively"), amount: pick(o.amount, ["fewer", "more"], "more"),
+    },
+    deaf: pick(v.deaf, ["record", "move", "mic"], "move"),
+  };
+}
+
+/* colours as [r, g, b], from "#rrggbb", "#rgb" or the "hsl(h s% l%)" that accentOf() makes */
+const Col = {
+  parse(c) {
+    c = String(c || "").trim();
+    let m = c.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (m) {
+      let h = m[1]; if (h.length === 3) h = [...h].map(x => x + x).join("");
+      const n = parseInt(h, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255];
+    }
+    m = c.match(/^hsl\(\s*([\d.]+)[\s,]+([\d.]+)%[\s,]+([\d.]+)%\s*\)$/i);
+    if (m) {
+      const h = +m[1] / 360, s = +m[2] / 100, l = +m[3] / 100;
+      const q = l < .5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+      const f = t => { t = (t % 1 + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+      return [f(h + 1 / 3) * 255, f(h) * 255, f(h - 1 / 3) * 255];
+    }
+    return [42, 38, 34];
+  },
+  css(c, a = 1) { return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; },
+  mix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; },
+  light(c) { return (Math.max(...c) + Math.min(...c)) / 510; },
+  /* at least this light, so it shows on the dark wall: lighter, the same hue and as vivid */
+  lift(c, l) {
+    const [r, g, b] = c.map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), now = (mx + mn) / 2;
+    if (now >= l) return c;
+    const d = mx - mn, s = d === 0 ? 0 : d / (1 - Math.abs(2 * now - 1));
+    const h = d === 0 ? 0 : ((mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360;
+    return this.parse(`hsl(${h} ${s * 100}% ${l * 100}%)`);
+  },
+  /* the three liveliest, most different colours in a few pixels of a cover */
+  palette(px) {
+    const cs = [];
+    for (let i = 0; i < px.length; i += 4) {
+      const c = [px[i], px[i + 1], px[i + 2]], mx = Math.max(...c) / 255, mn = Math.min(...c) / 255, l = (mx + mn) / 2, d = mx - mn;
+      const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+      const h = d === 0 ? 0 : (mx === c[0] / 255 ? ((c[1] - c[2]) / 255 / d) % 6 : mx === c[1] / 255 ? (c[2] - c[0]) / 255 / d + 2 : (c[0] - c[1]) / 255 / d + 4) * 60;
+      if (l > .08 && l < .95 && s > .3) cs.push({ c, h: (h + 360) % 360, score: s * (.35 + l) });
+    }
+    cs.sort((a, b) => b.score - a.score);
+    const out = [];
+    for (const x of cs) {
+      if (out.every(o => Math.min(Math.abs(o.h - x.h), 360 - Math.abs(o.h - x.h)) > 34)) out.push(x);
+      if (out.length === 3) break;
+    }
+    if (!out.length) return null;   // a grey cover: the album's own colours will do
+    const pal = out.map(x => this.lift(x.c, .5));
+    while (pal.length < 3) pal.push(this.mix(pal[0], INK, pal.length * .3));   // fewer lively colours: lighter shades of the first
+    return pal;
+  },
+};
+
+/* This page's own sound, copied for measuring (captureStream: what you hear isn't rerouted). Only
+   Chromium browsers can copy a media element's sound. Routing it through Web Audio instead, the way
+   other browsers would need, can silence it: with a phone's screen locked, or on a speaker picked
+   in Firefox. So elsewhere this page's music counts as music the app can't hear. */
+const Tap = {
+  ctx: null, nodes: null, input: null, inputOf: null, stream: null, track: null, want: false,
+  clean: true,     // the track playing can be read: from this site, or its server allows it
+  retried: false,  // it was played again without asking to read it (its server said no)
+  able() { return typeof audio.captureStream === "function" && !!(window.AudioContext || window.webkitAudioContext); },
+  /* the AudioContext and its meters, made once; started (again) when the browser allows */
+  context() {
+    if (!this.ctx) {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const mix = ctx.createGain();   // mono comes out as both sides, so both meters move
+        mix.channelCount = 2; mix.channelCountMode = "explicit"; mix.channelInterpretation = "speakers";
+        const main = ctx.createAnalyser(), l = ctx.createAnalyser(), r = ctx.createAnalyser(), split = ctx.createChannelSplitter(2), mute = ctx.createGain();
+        main.fftSize = l.fftSize = r.fftSize = 2048; main.smoothingTimeConstant = 0;
+        mute.gain.value = 0;   // the meters are pulled along without making a sound
+        mix.connect(main); mix.connect(split); split.connect(l, 0); split.connect(r, 1);
+        main.connect(mute); l.connect(mute); r.connect(mute); mute.connect(ctx.destination);
+        this.ctx = ctx;
+        this.nodes = { mix, main, l, r, freq: new Float32Array(1024), time: new Float32Array(2048), tl: new Float32Array(2048), tr: new Float32Array(2048) };
+      } catch { return null; }
+    }
+    if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+    return this.ctx;
+  },
+  use(node, of) {
+    if (this.input === node) return;
+    try { this.input?.disconnect(); } catch {}
+    this.input = node; this.inputOf = node ? of : null;
+    node?.connect(this.nodes.mix);
+  },
+  listen() {
+    if (!this.able() || !this.context()) return;
+    if (!this.stream) {
+      try { this.stream = audio.captureStream(); } catch { return; }
+      this.stream.addEventListener("addtrack", () => { if (this.want) this.plug(); });   // a new song: a new track
+    }
+    this.want = true; this.plug();
+  },
+  plug() {
+    const t = this.stream?.getAudioTracks().filter(x => x.readyState === "live").pop();
+    if (!t || (this.track === t && this.inputOf === "tap")) return;
+    this.track = t;
+    try { this.use(this.ctx.createMediaStreamSource(new MediaStream([t])), "tap"); } catch {}
+  },
+  quiet() { this.want = false; if (this.inputOf === "tap") this.use(null); },
+  foreign(src) { try { return new URL(src, location.href).origin !== location.origin && !src.startsWith("blob:"); } catch { return false; } },
+};
+
+/* The microphone, only while a visualizer needs it (see Vis.wantsMic) and stopped the moment it
+   doesn't, so the browser's recording light goes out. */
+const Mic = {
+  stream: null, state: "off",   // off | asking | live | denied
+  async start() {
+    if (this.state !== "off") return;   // listening, already asking (one question at a time), or refused
+    if (!navigator.mediaDevices?.getUserMedia || !Tap.context()) { this.state = "denied"; Vis.refused("This browser can't use a microphone here."); return; }
+    this.state = "asking";
+    let s;
+    try { s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+    catch (e) {   // say so even if the player closed meanwhile: the setting goes back to moving on their own
+      this.state = "denied";
+      Vis.refused(e?.name === "NotAllowedError" || e?.name === "SecurityError" ? null : "The microphone didn't start. Check that one is connected, then choose it again.");
+      return;
+    }
+    if (!Vis.wantsMic()) { s.getTracks().forEach(t => t.stop()); this.state = "off"; Vis.apply(); return; }   // not needed any more
+    this.stream = s; this.state = "live";
+    s.getAudioTracks()[0]?.addEventListener("ended", () => { if (this.stream === s) { this.stop(); Vis.apply(); } });
+    try { Tap.use(Tap.ctx.createMediaStreamSource(s), "mic"); } catch {}
+    Vis.apply();
+  },
+  stop() {   // a question still waiting for its answer is let go when the answer comes (start)
+    if (!this.stream) return;
+    this.stream.getTracks().forEach(t => t.stop());
+    this.stream = null;
+    if (this.state === "live") this.state = "off";
+    if (Tap.inputOf === "mic") Tap.use(null);
+  },
+};
+
+/* The sound, measured: bands from low to high (0 to 1, with the ballistics of a meter), the wave
+   itself, each side's loudness as a VU needle, and the bass, mids and overall energy. */
+const Sig = {
+  n: 0, v: null, tgt: null, peak: null, hold: null, fc: null, map: null, mapKey: "", seed: null,
+  wave: new Float32Array(512), raw: new Float32Array(512),
+  ndl: [-.03, -.03], ndlV: [0, 0], lamp: [0, 0], vu: [-40, -40], ref: -18,
+  bass: 0, mids: 0, energy: 0, bassAvg: 0, beatAt: -9, beat: false, agcE: .05, agcW: .05, agcR: .01,
+  size(n) {
+    this.n = n;
+    for (const k of ["v", "tgt", "peak", "hold", "fc"]) this[k] = new Float32Array(n);
+    const r = (i, k) => { const x = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };   // the same "random" every time
+    this.seed = Array.from({ length: n }, (_, i) => [.15 + .45 * r(i, 1), .15 + .45 * r(i, 2), r(i, 3) * 6.283, r(i, 4) * 6.283]);
+    for (let i = 0; i < n; i++) this.fc[i] = 40 * Math.pow(400, (i + .5) / n);   // 40 Hz to 16 kHz, evenly on a log scale
+    this.mapKey = "";
+  },
+  /* which of the analyser's bins belong to each band */
+  bins(rate) {
+    const key = `${this.n}:${rate}`;
+    if (this.mapKey === key) return this.map;
+    const hz = rate / 2048, m = [];
+    for (let i = 0; i < this.n; i++) {
+      const lo = 40 * Math.pow(400, i / this.n), hi = 40 * Math.pow(400, (i + 1) / this.n);
+      const a = Math.ceil(lo / hz), b = Math.min(1023, Math.floor(hi / hz));
+      m.push(b >= a ? [a, b, -1] : [Math.floor(this.fc[i] / hz), 0, this.fc[i] / hz % 1]);   // narrower than a bin: read between two
+    }
+    this.mapKey = key; this.map = m;
+    return m;
+  },
+  update(dt, n, src, playing, calm, t) {
+    if (n !== this.n) this.size(n);
+    const T = this.tgt, nd = Tap.nodes;
+    let rl = 0, rr = 0;
+    const live = (src === "tap" || src === "mic") && Tap.inputOf === src && Tap.ctx?.state === "running";
+    if (live) {
+      nd.main.getFloatFrequencyData(nd.freq);
+      const map = this.bins(Tap.ctx.sampleRate), f = nd.freq;
+      for (let i = 0; i < n; i++) {
+        const [a, b, frac] = map[i];
+        let db = -200;
+        if (frac < 0) for (let k = a; k <= b; k++) db = Math.max(db, f[k]);
+        else { const lo = Math.max(-200, f[a]), hi = Math.max(-200, f[Math.min(1023, a + 1)]); db = lo + (hi - lo) * frac; }
+        if (!(db > -200)) db = -200;   // silence comes back as -Infinity
+        db += 3 * Math.log2(this.fc[i] / 1000);   // music has less in the highs: lift them a little
+        T[i] = clamp((db + 85) / 60, 0, 1);
+      }
+      nd.main.getFloatTimeDomainData(nd.time);
+      const x = nd.time; let at = 0;
+      for (let k = 1; k < 1024; k++) if (x[k - 1] < 0 && x[k] >= 0) { at = k; break; }   // a rising zero: the trace holds still
+      for (let k = 0; k < 512; k++) this.raw[k] = (x[at + 2 * k] + x[at + 2 * k + 1]) / 2;
+      nd.l.getFloatTimeDomainData(nd.tl); nd.r.getFloatTimeDomainData(nd.tr);
+      let sl = 0, sr = 0; for (let k = 0; k < 2048; k++) { sl += nd.tl[k] * nd.tl[k]; sr += nd.tr[k] * nd.tr[k]; }
+      rl = Math.sqrt(sl / 2048); rr = Math.sqrt(sr / 2048);
+      if (src === "mic") {   // a room is quieter than a recording: follow its loudest
+        let e = 0; for (let i = 0; i < n; i++) e += T[i];
+        e /= n;
+        const keep = Math.exp(-dt / 4);
+        this.agcE = Math.max(.05, e, this.agcE * keep);
+        const g = .85 / this.agcE; for (let i = 0; i < n; i++) T[i] = Math.min(1, T[i] * g);
+        this.agcR = Math.max(.003, rl, rr, this.agcR * keep);
+        rl *= .25 / this.agcR; rr *= .25 / this.agcR;
+      }
+    } else {   // on its own: slow, smooth, never a beat
+      const swell = .85 + .15 * Math.sin(t * 6.283 / 9);
+      let e = 0;
+      for (let i = 0; i < n; i++) {
+        const [f1, f2, p1, p2] = this.seed[i];
+        const wob = .5 + .25 * Math.sin(6.283 * f1 * t + p1) + .25 * Math.sin(6.283 * f2 * t + p2);
+        T[i] = (.75 - .35 * i / Math.max(1, n - 1)) * (.45 + .55 * wob) * swell;
+        e += T[i];
+      }
+      e /= n;
+      for (let k = 0; k < 512; k++) {
+        const u = k / 511;
+        this.raw[k] = .35 * e * (.6 * Math.sin(6.283 * 2 * u + t * .7) + .3 * Math.sin(6.283 * 3.1 * u - t * 1.1) + .2 * Math.sin(6.283 * 5.3 * u + t * 1.9));
+      }
+      const vu = c => -2.5 + 1.2 * Math.sin(t * 1.4 + c * 1.7) + .6 * Math.sin(t * 3.3 + c);
+      rl = Math.pow(10, (vu(0) - 18 - 3) / 20); rr = Math.pow(10, (vu(1) - 18 - 3) / 20);
+    }
+    // the trace is ranged to the sound, as you would set a scope: to its loudness over the last half
+    // second, so quiet and loud passages both fill the screen and only the sharpest peaks reach its edge
+    let sq = 0; for (let k = 0; k < 512; k++) sq += this.raw[k] * this.raw[k];
+    this.agcW += (Math.sqrt(sq / 512) - this.agcW) * (1 - Math.exp(-dt / .5));
+    const gw = Math.min(8, .3 / Math.max(.005, this.agcW)); for (let k = 0; k < 512; k++) this.raw[k] *= gw;
+    if (!playing) { T.fill(0); this.raw.fill(0); rl = rr = 0; }
+
+    // the bands: up fast, down slower, like a meter; a cap holds each band's peak a moment
+    const ka = 1 - Math.exp(-dt / (calm ? .08 : .025)), kr = 1 - Math.exp(-dt / (calm ? .32 : .12));
+    let bass = 0, nb = 0, mids = 0, nm = 0, all = 0;
+    for (let i = 0; i < n; i++) {
+      const g = T[i], v = this.v[i] += (g - this.v[i]) * (g > this.v[i] ? ka : kr);
+      if (v >= this.peak[i]) { this.peak[i] = v; this.hold[i] = .4; }
+      else if ((this.hold[i] -= dt) <= 0) this.peak[i] = Math.max(v, this.peak[i] - 1.2 * dt);
+      all += v;
+      if (this.fc[i] < 150) { bass += v; nb++; } else if (this.fc[i] >= 250 && this.fc[i] <= 4000) { mids += v; nm++; }
+    }
+    this.bass = nb ? bass / nb : 0; this.mids = nm ? mids / nm : 0; this.energy = all / n;
+    // the trace: as it is while it plays; settling flat when it stops
+    const kw = playing ? 1 : 1 - Math.exp(-dt / .12);
+    for (let k = 0; k < 512; k++) this.wave[k] += (this.raw[k] - this.wave[k]) * kw;
+    // a beat: the bass jumps well above where it's been for the last second. Only from real sound:
+    // moving on their own, the tempo isn't known, so there's no beat to fake.
+    this.bassAvg += (this.bass - this.bassAvg) * (1 - Math.exp(-dt));
+    this.beat = live && playing && this.bass > .3 && this.bass - this.bassAvg > .12 && t - this.beatAt > .25;
+    if (this.beat) this.beatAt = t;
+    // The meters are calibrated to the music, as you would turn a meter's calibration knob: over a few
+    // seconds its loudness settles at -3 VU, so a quiet 1970s record and a loud new master both move
+    // the needles rather than one pinning them (0 VU between -30 and -3 dBFS; set by the first sound).
+    const loud = Math.max(rl, rr);
+    if (loud > 1e-4) {
+      const want = clamp(20 * Math.log10(loud) + 3 + 3, -30, -3);
+      this.ref = this.refSet ? this.ref + (want - this.ref) * (1 - Math.exp(-dt / 3)) : want;
+      this.refSet = true;
+    }
+    // the needles: a damped spring that gets there in about 300 ms, overshooting by about 2%
+    [rl, rr].forEach((rms, c) => {
+      const vu = rms > 1e-6 ? 20 * Math.log10(rms) + 3 - this.ref : -60;   // the sine-calibrated level against 0 VU
+      this.vu[c] = vu;
+      const p = clamp((Math.pow(10, vu / 20) - .1) / (Math.pow(10, 3 / 20) - .1), -.03, 1.03);
+      let x = this.ndl[c], v = this.ndlV[c];
+      for (let left = dt; left > 0; left -= 1 / 240) {
+        const h = Math.min(left, 1 / 240);
+        v += (279 * (p - x) - 26 * v) * h;   // ω = 16.7 rad/s, ζ = .78
+        x += v * h;
+      }
+      this.ndl[c] = x; this.ndlV[c] = v;
+      this.lamp[c] = vu > 1 ? .6 : Math.max(0, this.lamp[c] - dt);
+    });
+  },
+};
+
+const Vis = {
+  set: visSettings(),
+  canvas: $("#visCanvas"), ctx: null, wash: $("#visWash"),
+  raf: 0, last: 0, t: 0, dpr: 1, cw: 0, ch: 0, box: null,
+  pal: null, palArt: "", art: "", albumColor: "#2a2622",
+  washA: [0, 90, 200, 300], washT: 0, cache: {}, parts: null, spin: 0, still: 0,
+
+  save() { store.set("vis", this.set); },
+  own() { return this.set.mode === "own" ? this.set.own : null; },
+  calm() { return reduceMotion.matches || this.own()?.motion === "calm"; },
+  /* where the sound comes from: "tap" (this page's music), "mic", "synth" (on its own), or null (the record) */
+  source() {
+    if (Player.mode === "browser") {   // this page plays it
+      if (Tap.able() && Tap.clean) return "tap";
+      // Where it can't be measured (Safari, Firefox, a server that won't let it be read), the
+      // microphone isn't used for the page's own music: on a phone, opening it can move the music
+      // to the earpiece or turn it down. It moves on its own instead.
+      return this.set.deaf === "record" ? null : "synth";
+    }
+    if (this.set.deaf === "record") return null;
+    if (this.set.deaf === "mic" && Mic.state !== "denied") return "mic";
+    return "synth";
+  },
+  /* what the stage shows: "record", or one of the visualizers ("own" becomes its shape's) */
+  mode() {
+    if (this.set.mode === "record" || !Player.mode || (Player.mode === "youtube" && Yt.shown)) return "record";   // YouTube's video takes the stage
+    if (this.source() === null) return "record";
+    return this.set.mode === "own" ? VIS_SHAPES[this.set.own.shape] : this.set.mode;
+  },
+  active() { return NP.isOpen && !document.hidden && this.mode() !== "record"; },
+  wantsMic() { return this.active() && this.source() === "mic"; },
+  turns() { const m = this.mode(); return m === "record" || m === "ring"; },   // the record turns on the stage
+
+  /* After anything that changes what the stage should show: the setting, the music, the player
+     opening or closing, the page being hidden. */
+  apply() {
+    const m = this.mode(), stage = m !== "record" && m !== "colours";
+    if (np.dataset.vis !== m) {
+      np.dataset.vis = m;
+      this.cache = {}; this.parts = null;
+      this.ctx?.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    }
+    np.classList.toggle("vis-stage", stage);
+    np.classList.toggle("vis-ring", m === "ring");
+    np.classList.toggle("vis-colours", m === "colours");
+    np.classList.toggle("vis-fade", m === "particles");
+    if (m !== "ring") $("#npVinyl").style.scale = "";
+    if (this.wantsMic()) Mic.start(); else Mic.stop();
+    if (this.active() && this.source() === "tap") Tap.listen(); else Tap.quiet();
+    // the measuring stops altogether while nothing needs it
+    const measuring = this.active() && (this.source() === "tap" || this.source() === "mic");
+    if (Tap.ctx) { if (measuring) { if (Tap.ctx.state === "suspended") Tap.ctx.resume().catch(() => {}); } else if (Tap.ctx.state === "running") Tap.ctx.suspend().catch(() => {}); }
+    const btn = $("#npVis"), label = Mic.state === "live" ? "Visualizer, listening through the microphone" : "Visualizer";
+    btn.classList.toggle("on", this.set.mode !== "record");
+    btn.classList.toggle("mic", Mic.state === "live");
+    btn.title = label; btn.setAttribute("aria-label", label);
+    if (this.active()) this.start(); else this.stop();
+    NP.spin();
+  },
+  /* opening the player: a tap, so the browser lets the sound be measured */
+  wake() {
+    if (this.set.mode !== "record" && (this.source() === "tap" || this.source() === "mic")) Tap.context();
+    this.apply();
+  },
+  /* the cover playing: its colours for drawing, and the small sleeve by the song */
+  cover(color, art) {
+    this.albumColor = color || "#2a2622"; this.art = art || "";
+    const mini = $("#npMini");
+    if (art) { if (mini.getAttribute("src") !== art) mini.src = art; mini.style.visibility = ""; } else { mini.removeAttribute("src"); mini.style.visibility = "hidden"; }
+    for (const img of this.wash.children) { if (!art) img.removeAttribute("src"); else if (img.getAttribute("src") !== art) img.src = art; }
+    this.cache = {};
+    if (art !== this.palArt) {   // the cover's own colours for the particles, where the picture can be read
+      this.palArt = art; this.pal = null;
+      if (art) {
+        const img = new Image(); img.crossOrigin = "anonymous"; img.decoding = "async";
+        img.onload = () => {
+          if (this.palArt !== art) return;
+          try {
+            const c = document.createElement("canvas"); c.width = c.height = 12;
+            const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(img, 0, 0, 12, 12);
+            this.pal = Col.palette(x.getImageData(0, 0, 12, 12).data); this.cache = {};
+          } catch {}   // its server doesn't allow reading it: the album's colours will do
+        };
+        img.src = art;
+      }
+    }
+  },
+  /* the colours to draw with: the cover's, or the one chosen for "Your own" */
+  tones() {
+    if (this.cache.col) return this.cache.col;
+    const own = this.own(), pick = own && own.colour !== "cover" ? Col.parse(own.colour) : null;
+    let c;
+    if (pick) c = { accent: pick, cover: Col.mix(pick, WALL, .45), pal: [pick, Col.mix(pick, INK, .35), Col.mix(pick, WALL, .3)], tint: pick };
+    else {
+      const cover = Col.lift(Col.parse(this.albumColor), .3), accent = Col.parse(accentOf(this.albumColor));
+      c = { accent, cover, pal: this.pal || [Col.lift(cover, .5), accent, Col.mix(cover, INK, .3)], tint: own ? accent : null };
+    }
+    return (this.cache.col = c);
+  },
+
+  start() {
+    if (this.raf) return;
+    this.still = 0;
+    this.resize();
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(now => this.frame(now));
+  },
+  stop() { cancelAnimationFrame(this.raf); this.raf = 0; },
+  resize() {
+    const c = this.canvas, st = $("#npStage"), w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) { this.box = null; return; }
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); this.cache = {}; }
+    this.dpr = dpr; this.cw = w; this.ch = h;
+    this.box = { x: (w - st.clientWidth) / 2, y: (h - st.clientHeight) / 2, w: st.clientWidth, h: st.clientHeight };
+    this.ctx ||= c.getContext("2d");
+    const g = $(".np-glow").getBoundingClientRect();
+    this.wash.style.setProperty("--wash-blur", `${Math.round(Math.min(g.width, g.height) * .09) || 72}px`);
+  },
+  bands(m) {
+    const own = this.own();
+    if (m === "spectrum") return own ? (own.amount === "fewer" ? 24 : 64) : WIDE.matches ? 64 : 40;
+    if (m === "ring") return own ? (own.amount === "fewer" ? 36 : 72) : 60;   // each band twice: the ring is mirrored
+    return 32;
+  },
+  frame(now) {
+    this.raf = requestAnimationFrame(n => this.frame(n));
+    const dt = clamp((now - this.last) / 1000, 0, .1); this.last = now; this.t += dt;
+    const m = this.mode();
+    if (m === "record") return this.stop();
+    if (!this.box) { this.resize(); if (!this.box) return; }
+    const playing = Player.playing(), calm = this.calm();
+    // paused, these settle and then hold still: stop drawing until it plays (particles and colours drift on)
+    if (!playing && m !== "particles" && m !== "colours") { if ((this.still += dt) > 2) return this.stop(); } else this.still = 0;
+    Sig.update(dt, this.bands(m), this.source(), playing, calm, this.t);
+    const k = this.ctx;
+    k.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    k.globalCompositeOperation = "source-over";
+    this[m]?.(k, dt, playing, calm);
+  },
+
+  /* ---- Spectrum: light thrown up the wall in bars, low notes on the left */
+  spectrum(k) {
+    const { x, y, w, h } = this.box, n = Sig.n, C = this.tones();
+    k.clearRect(0, 0, this.cw, this.ch);
+    const span = w * .92, pitch = span / n, bw = Math.max(1.5, pitch * .65), x0 = x + (w - span) / 2 + (pitch - bw) / 2;
+    const base = y + h * .86, max = h * .72;
+    const bars = new Path2D(), caps = new Path2D();
+    for (let i = 0; i < n; i++) {
+      const bx = x0 + i * pitch, bh = Math.max(2, Sig.v[i] * max), r = Math.min(bw / 2, bh);
+      bars.moveTo(bx, base); bars.lineTo(bx, base - bh + r);
+      bars.arcTo(bx, base - bh, bx + r, base - bh, r); bars.arcTo(bx + bw, base - bh, bx + bw, base - bh + r, r);
+      bars.lineTo(bx + bw, base); bars.closePath();
+      caps.rect(bx, base - Math.max(2, Sig.peak[i] * max) - 5, bw, 2);
+    }
+    const g = k.createLinearGradient(0, base, 0, base - max);
+    g.addColorStop(0, Col.css(C.cover, .85)); g.addColorStop(1, Col.css(C.accent, 1));
+    k.save();
+    k.shadowColor = Col.css(C.accent, .35); k.shadowBlur = 18 * this.dpr;   // its glow on the wall
+    k.fillStyle = g; k.fill(bars);
+    k.restore();
+    k.fillStyle = Col.css(INK, .6); k.fill(caps);
+    k.fillStyle = Col.css(INK, .12); k.fillRect(x + (w - span) / 2, base + 2, span, 1);
+  },
+
+  /* ---- Meters: a pair of VU meters, backlit, left and right */
+  meters(k, dt, playing) {
+    const { x, y, w, h } = this.box, wide = w > h, gap = Math.min(w, h) * .05;
+    let fw, fh;
+    if (wide) { fw = Math.min((w - gap) / 2, h * .9 * 1.6); fh = fw / 1.6; }
+    else { fh = Math.min((h - gap) / 2, w * .96 / 1.6); fw = fh * 1.6; }
+    const at = wide ? [[x + w / 2 - gap / 2 - fw, y + (h - fh) / 2], [x + w / 2 + gap / 2, y + (h - fh) / 2]]
+      : [[x + (w - fw) / 2, y + h / 2 - gap / 2 - fh], [x + (w - fw) / 2, y + h / 2 + gap / 2]];
+    const face = this.meterFace(fw, fh), pad = face.pad;
+    this.lit = (this.lit ?? 1) + ((playing ? 1 : .6) - (this.lit ?? 1)) * (1 - Math.exp(-dt / .35));
+    k.clearRect(0, 0, this.cw, this.ch);
+    at.forEach(([fx, fy], c) => {
+      k.drawImage(face.c, fx - pad, fy - pad, fw + 2 * pad, fh + 2 * pad);
+      const g = this.meterGeo(fw, fh), inset = g.inset;
+      k.save();
+      k.beginPath(); k.roundRect(fx + inset, fy + inset, fw - 2 * inset, fh - 2 * inset, fw * .045); k.clip();
+      const a = g.ang(Sig.ndl[c]), px = fx + g.px, py = fy + g.py, len = g.R + fh * .1;
+      for (const [off, col, lw] of [[2.5, "rgba(0,0,0,.16)", 2], [0, "#1d1a16", 1.5]]) {   // its shadow, then the needle
+        k.beginPath(); k.moveTo(px + off, py + off); k.lineTo(px + Math.cos(a) * len + off, py + Math.sin(a) * len + off);
+        k.strokeStyle = col; k.lineWidth = lw; k.lineCap = "round"; k.stroke();
+      }
+      if (this.lit < .995) { k.fillStyle = `rgba(24,19,14,${(1 - this.lit) * .6})`; k.fillRect(fx, fy, fw, fh); }   // the light dims when it stops
+      k.restore();
+      // the overload lamp, top right
+      const lx = fx + fw - fw * .085, ly = fy + fh * .15, lr = Math.max(4, fh * .035), on = Sig.lamp[c] > 0;
+      k.beginPath(); k.arc(lx, ly, lr, 0, Math.PI * 2);
+      k.save();
+      if (on) { k.shadowColor = "rgba(224,72,58,.9)"; k.shadowBlur = 12 * this.dpr; }
+      k.fillStyle = on ? "#e0483a" : "#5b3b31"; k.fill();
+      k.restore();
+    });
+  },
+  /* the needle turns about a pivot just below the dial, 40° either side of upright */
+  meterGeo(fw, fh) { return { inset: Math.max(3, fh * .035), px: fw / 2, py: fh * 1.12, R: fh * .86, ang: p => -Math.PI / 2 + (-40 + 80 * p) * Math.PI / 180 }; },
+  /* the dial, its scale and its glass: drawn once per size and colour */
+  meterFace(fw, fh) {
+    const C = this.tones(), key = `m${fw.toFixed(1)}x${fh.toFixed(1)}:${this.dpr}:${C.tint || ""}`;
+    if (this.cache.face?.key === key) return this.cache.face;
+    const pad = Math.ceil(fh * .2), d = this.dpr, c = document.createElement("canvas");
+    c.width = Math.ceil((fw + 2 * pad) * d); c.height = Math.ceil((fh + 2 * pad) * d);
+    const k = c.getContext("2d"); k.setTransform(d, 0, 0, d, pad * d, pad * d);
+    const g = this.meterGeo(fw, fh), inset = g.inset;
+    const centre = C.tint ? Col.mix(CREAM, C.tint, .3) : CREAM, edge = C.tint ? Col.mix(CREAM_EDGE, C.tint, .3) : CREAM_EDGE;
+    // the case, casting its shadow on the wall
+    k.save(); k.shadowColor = "rgba(0,0,0,.6)"; k.shadowBlur = fh * .14 * d; k.shadowOffsetY = fh * .06 * d;
+    k.beginPath(); k.roundRect(0, 0, fw, fh, fw * .06); k.fillStyle = "#1b1714"; k.fill(); k.restore();
+    // the dial, lit from behind
+    k.save();
+    k.beginPath(); k.roundRect(inset, inset, fw - 2 * inset, fh - 2 * inset, fw * .045); k.clip();
+    const bg = k.createRadialGradient(fw / 2, fh * .72, 0, fw / 2, fh * .72, fw * .72);
+    bg.addColorStop(0, Col.css(centre)); bg.addColorStop(1, Col.css(edge));
+    k.fillStyle = bg; k.fillRect(0, 0, fw, fh);
+    const ang = g.ang, P = vu => (Math.pow(10, vu / 20) - .1) / (Math.pow(10, 3 / 20) - .1);
+    const ink = "#2a241c", red = "#b8322a";
+    k.lineCap = "butt";
+    k.beginPath(); k.arc(g.px, g.py, g.R, ang(0), ang(P(0))); k.strokeStyle = ink; k.lineWidth = Math.max(1, fh * .008); k.stroke();
+    k.beginPath(); k.arc(g.px, g.py, g.R + fh * .012, ang(P(0)), ang(1)); k.strokeStyle = red; k.lineWidth = Math.max(3, fh * .03); k.stroke();
+    const size = Math.max(12, fh * .085);
+    k.font = `500 ${size}px Inter, ui-sans-serif, system-ui, sans-serif`; k.textAlign = "center"; k.textBaseline = "middle";
+    for (const vu of [-20, -10, -7, -5, -3, -2, -1, 0, 1, 2, 3]) {
+      const a = ang(P(vu)), major = [-20, -10, -5, -3, 0, 3].includes(vu), r1 = g.R + (major ? fh * .085 : fh * .055);
+      k.beginPath(); k.moveTo(g.px + Math.cos(a) * g.R, g.py + Math.sin(a) * g.R); k.lineTo(g.px + Math.cos(a) * r1, g.py + Math.sin(a) * r1);
+      k.strokeStyle = vu > 0 ? red : ink; k.lineWidth = Math.max(1, fh * (major ? .011 : .008)); k.stroke();
+      if (major) {
+        const rt = g.R + fh * .145;
+        k.fillStyle = vu > 0 ? red : ink;
+        k.fillText(vu > 0 ? `+${vu}` : String(vu), g.px + Math.cos(a) * rt, g.py + Math.sin(a) * rt);
+      }
+    }
+    k.font = `italic 400 ${Math.max(14, fh * .13)}px Newsreader, Georgia, serif`; k.fillStyle = "rgba(42,36,28,.82)";
+    k.fillText("VU", fw / 2, fh * .74);
+    const glass = k.createLinearGradient(0, 0, 0, fh * .55);   // the glass catches the light at the top
+    glass.addColorStop(0, "rgba(255,255,255,.16)"); glass.addColorStop(1, "rgba(255,255,255,0)");
+    k.fillStyle = glass; k.fillRect(0, 0, fw, fh * .55);
+    k.restore();
+    k.beginPath(); k.roundRect(inset + .5, inset + .5, fw - 2 * inset - 1, fh - 2 * inset - 1, fw * .045); k.strokeStyle = "rgba(0,0,0,.35)"; k.lineWidth = 1; k.stroke();
+    return (this.cache.face = { key, c, pad });
+  },
+
+  /* ---- Oscilloscope: the wave itself, a phosphor trace on a dark screen with its graticule */
+  scope(k, dt) {
+    const { x, y, w, h } = this.box, sh = h * .78, sx = x, sy = y + (h - sh) / 2, sw = w, C = this.tones(), own = this.own();
+    k.clearRect(0, 0, this.cw, this.ch);
+    k.drawImage(this.scopeScreen(sw, sh), sx, sy, sw, sh);
+    const tr = this.cache.trail ||= (() => { const c = document.createElement("canvas"); c.width = this.canvas.width; c.height = this.canvas.height; return c; })();
+    const t = tr.getContext("2d");
+    t.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    t.globalCompositeOperation = "destination-out";   // the last trace fades to 40%, an afterglow
+    t.fillStyle = `rgba(0,0,0,${1 - Math.pow(.4, dt * 60)})`; t.fillRect(0, 0, this.cw, this.ch);
+    t.globalCompositeOperation = "lighter";
+    const p = new Path2D(), x0 = sx + sw * .03, span = sw * .94, mid = sy + sh / 2, amp = sh * .42;
+    for (let i = 0; i < 512; i++) {
+      const px = x0 + span * i / 511, py = mid - clamp(Sig.wave[i], -1.15, 1.15) * amp;
+      i ? p.lineTo(px, py) : p.moveTo(px, py);
+    }
+    const passes = own ? (own.amount === "fewer" ? [[5, .1], [2.5, .25], [1.2, 1]] : [[10, .1], [4.5, .25], [2, 1]]) : [[7, .1], [3.5, .25], [1.6, 1]];
+    t.lineJoin = "round"; t.lineCap = "round";
+    passes.forEach(([lw, a], i) => {   // the glow adds up like light; the line itself keeps its colour
+      t.globalCompositeOperation = i === passes.length - 1 ? "source-over" : "lighter";
+      t.strokeStyle = Col.css(C.accent, a); t.lineWidth = lw; t.stroke(p);
+    });
+    t.globalCompositeOperation = "source-over";
+    k.save();
+    k.beginPath(); k.roundRect(sx, sy, sw, sh, 12); k.clip();
+    k.setTransform(1, 0, 0, 1, 0, 0); k.drawImage(tr, 0, 0);
+    k.restore();
+  },
+  scopeScreen(sw, sh) {
+    const key = `s${sw.toFixed(1)}x${sh.toFixed(1)}:${this.dpr}`;
+    if (this.cache.screen?.key === key) return this.cache.screen.c;
+    const d = this.dpr, c = document.createElement("canvas"); c.width = Math.ceil(sw * d); c.height = Math.ceil(sh * d);
+    const k = c.getContext("2d"); k.setTransform(d, 0, 0, d, 0, 0);
+    k.beginPath(); k.roundRect(.5, .5, sw - 1, sh - 1, 12); k.fillStyle = "rgba(0,0,0,.28)"; k.fill();
+    k.strokeStyle = Col.css(INK, .12); k.lineWidth = 1; k.stroke();
+    const gx = sw * .03, gw = sw * .94, gy = sh * .06, gh = sh * .88;
+    k.beginPath();
+    for (let i = 0; i <= 10; i++) { const px = Math.round(gx + gw * i / 10) + .5; k.moveTo(px, gy); k.lineTo(px, gy + gh); }
+    for (let j = 0; j <= 8; j++) { const py = Math.round(gy + gh * j / 8) + .5; k.moveTo(gx, py); k.lineTo(gx + gw, py); }
+    k.strokeStyle = Col.css(INK, .06); k.stroke();
+    k.beginPath();   // the centre lines, with small ticks
+    const cx = Math.round(gx + gw / 2) + .5, cy = Math.round(gy + gh / 2) + .5;
+    k.moveTo(cx, gy); k.lineTo(cx, gy + gh); k.moveTo(gx, cy); k.lineTo(gx + gw, cy);
+    for (let i = 0; i <= 50; i++) { const px = Math.round(gx + gw * i / 50) + .5; k.moveTo(px, cy - 3); k.lineTo(px, cy + 3); }
+    for (let j = 0; j <= 40; j++) { const py = Math.round(gy + gh * j / 40) + .5; k.moveTo(cx - 3, py); k.lineTo(cx + 3, py); }
+    k.strokeStyle = Col.css(INK, .1); k.stroke();
+    return (this.cache.screen = { key, c }).c;
+  },
+
+  /* ---- Ring: the record turning, and the sound standing out from its edge, low notes at the top */
+  ring(k) {
+    const { x, y, w, h } = this.box, s = Math.min(w, h), cx = x + w / 2, cy = y + h / 2, C = this.tones();
+    k.clearRect(0, 0, this.cw, this.ch);
+    const half = Sig.n, count = half * 2, r0 = s * .58 / 2 + s * .02, len = s * .17, lw = 2 * Math.PI * r0 / count * .55;
+    const p = new Path2D();
+    for (let i = 0; i < half; i++) {
+      const a = (i + .5) / half * Math.PI, l = Math.max(2, Sig.v[i] * len);
+      for (const side of [1, -1]) {
+        const ang = -Math.PI / 2 + side * a, c = Math.cos(ang), sn = Math.sin(ang);
+        p.moveTo(cx + c * r0, cy + sn * r0); p.lineTo(cx + c * (r0 + l), cy + sn * (r0 + l));
+      }
+    }
+    const g = k.createRadialGradient(cx, cy, r0, cx, cy, r0 + len);
+    g.addColorStop(0, Col.css(C.cover, .9)); g.addColorStop(1, Col.css(C.accent, 1));
+    k.save();
+    k.lineCap = "round"; k.lineWidth = lw; k.strokeStyle = g;
+    k.shadowColor = Col.css(C.accent, .4); k.shadowBlur = 14 * this.dpr;
+    k.stroke(p);
+    k.restore();
+    $("#npVinyl").style.scale = (1 + .02 * Sig.bass).toFixed(4);   // the record breathes with the bass
+  },
+
+  /* ---- Particles: a cloud of light turning about a slowly wandering axis; the bass swells it and a
+     beat throws it outward, then it gathers again. After iTunes' old Magnetosphere, in the cover's colours. */
+  particles(k, dt, playing, calm) {
+    const { x, y, w, h } = this.box, s = Math.min(w, h), cx = x + w / 2, cy = y + h / 2, home = s * .38, C = this.tones(), own = this.own();
+    const n = own ? (own.amount === "fewer" ? 220 : 720) : WIDE.matches ? 720 : 360;
+    let P = this.parts;
+    if (!P || P.n !== n) {
+      const rnd = (i, k2) => { const v = Math.sin((i + 1) * 91.3458 + k2 * 47.123) * 24634.6345; return v - Math.floor(v); };
+      P = this.parts = { n, u: new Float32Array(n * 3), r: new Float32Array(n), ph: new Float32Array(n), col: new Uint8Array(n), off: new Float32Array(n), vel: new Float32Array(n) };
+      for (let i = 0; i < n; i++) {
+        const z = rnd(i, 1) * 2 - 1, a = rnd(i, 2) * Math.PI * 2, q = Math.sqrt(1 - z * z);
+        P.u.set([q * Math.cos(a), z, q * Math.sin(a)], i * 3);
+        P.r[i] = .15 + .85 * Math.cbrt(rnd(i, 3));   // evenly through a ball: more of them further out, a few near the middle
+        P.ph[i] = rnd(i, 4) * Math.PI * 2;
+        P.col[i] = rnd(i, 5) < .08 ? 3 : Math.floor(rnd(i, 6) * 3);
+      }
+    }
+    const reduce = reduceMotion.matches;
+    const speed = (playing ? .3 + .9 * Sig.mids : .03) * (calm ? .6 : 1) * (reduce ? .5 : 1);
+    this.spin += dt * speed;
+    if (Sig.beat && !reduce) for (let i = 0; i < n; i++) P.vel[i] += home * (.5 + (i * 7919 % 97) / 97) * .9;
+    // the axis wanders slowly
+    let ax = Math.sin(this.t * .07) * .45, ay = 1, az = Math.cos(this.t * .053) * .35;
+    const al = Math.hypot(ax, ay, az); ax /= al; ay /= al; az /= al;
+    const breathe = 1 + .25 * Sig.bass, D = home * 3.2, lim = s * .5;
+    // the last frame fades a little: trails
+    k.globalCompositeOperation = "destination-out";
+    k.fillStyle = `rgba(0,0,0,${1 - Math.pow(.82, dt * 60)})`; k.fillRect(0, 0, this.cw, this.ch);
+    k.globalCompositeOperation = "lighter";
+    const cols = [...C.pal.slice(0, 3), INK], paths = Array.from({ length: 16 }, () => null);
+    const dim = playing ? 1 : .6;
+    for (let i = 0; i < n; i++) {
+      // a spring brings it home after a beat
+      P.vel[i] += (-34 * P.off[i] - 9 * P.vel[i]) * dt; P.off[i] += P.vel[i] * dt;
+      const ux = P.u[i * 3], uy = P.u[i * 3 + 1], uz = P.u[i * 3 + 2];
+      const ang = this.spin * (.7 + .9 * (1 - P.r[i])) + P.ph[i], co = Math.cos(ang), si = Math.sin(ang);
+      const dot = ax * ux + ay * uy + az * uz;   // turn about the axis (Rodrigues)
+      const rx = ux * co + (ay * uz - az * uy) * si + ax * dot * (1 - co);
+      const ry = uy * co + (az * ux - ax * uz) * si + ay * dot * (1 - co);
+      const rz = uz * co + (ax * uy - ay * ux) * si + az * dot * (1 - co);
+      const rad = Math.min(lim, P.r[i] * home * breathe + P.off[i]);
+      const px = rx * rad, py = ry * rad, pz = rz * rad, f = D / (D - pz);
+      const dep = clamp((pz / home + 1) / 2, 0, 1), size = .7 + 1.5 * dep;
+      const bucket = P.col[i] * 4 + Math.min(3, Math.floor(dep * 4));
+      const path = paths[bucket] ||= new Path2D();
+      const sx = cx + px * f, sy = cy + py * f;
+      path.moveTo(sx + size, sy); path.arc(sx, sy, size, 0, Math.PI * 2);
+    }
+    paths.forEach((path, b) => {
+      if (!path) return;
+      k.fillStyle = Col.css(cols[b >> 2], (.35 + .6 * ((b & 3) + .5) / 4) * dim);
+      k.fill(path);
+    });
+    k.globalCompositeOperation = "source-over";
+  },
+
+  /* ---- Colours: the cover's own colours flowing slowly around the sleeve, brighter with the bass
+     (after Apple Music's moving artwork). Four soft copies of the cover, each turning on its own. */
+  colours(k, dt, playing) {
+    const sp = (playing ? 1 : .2) * (1 + 1.5 * Sig.energy) * (reduceMotion.matches ? 1 / 3 : 1);
+    this.washT += dt * sp;
+    // each copy no bigger than the light around the sleeve, and wandering, so the whole cover's
+    // colours pass by rather than only its middle
+    const turns = [1 / 40, -1 / 55, 1 / 70, -1 / 90], sizes = [1.05, .9, 1.2, .8];
+    [...this.wash.children].forEach((img, i) => {
+      this.washA[i] += turns[i] * 360 * dt * sp;
+      const dx = Math.sin(this.washT * (.31 + .07 * i) + i * 1.7) * 18, dy = Math.cos(this.washT * (.23 + .05 * i) + i * 2.3) * 14;
+      img.style.transform = `translate(-50%, -50%) translate(${dx.toFixed(2)}%, ${dy.toFixed(2)}%) rotate(${(this.washA[i] % 360).toFixed(2)}deg) scale(${(sizes[i] * (1 + .04 * Sig.bass)).toFixed(4)})`;
+    });
+    this.wash.style.filter = `brightness(${(1 + .12 * Sig.bass).toFixed(3)})`;
+  },
+
+  /* the microphone was refused: back to moving on their own, and say how to allow it */
+  refused(why) {
+    this.set.deaf = "move"; this.save();
+    const msg = why || "The microphone is blocked for this site. Allow it in the browser's site settings, then choose it again.";
+    if ($("#visSheet").classList.contains("in")) { VisSheet.paint(); const e = $("#visErr"); e.textContent = msg; e.hidden = false; }
+    else toast(msg, 6000);
+    this.apply();
+  },
+};
+new ResizeObserver(() => { if (Vis.raf) Vis.resize(); }).observe(Vis.canvas);
+// a tap on a visualizer pauses and plays, as touching the record does (a swipe changes the song instead)
+$("#npStage").addEventListener("click", () => { const m = Vis.mode(); if (m !== "record" && m !== "colours") { haptic(6); Player.toggle(); } });
+np.addEventListener("pointerdown", () => { if (Tap.ctx?.state === "suspended" && Vis.active()) Tap.ctx.resume().catch(() => {}); });
+
+/* The picker: the bars button at the top of the full player. Every choice applies at once, so you
+   see it behind the sheet. Saved on this device. */
+const VIS_TILES = [
+  ["record", "Record", '<circle cx="17" cy="18" r="12.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="17" cy="18" r="2.6" fill="currentColor"/><rect x="21.5" y="5.5" width="22" height="25" rx="2" style="fill:var(--card)" stroke="currentColor" stroke-width="1.6"/>'],
+  ["spectrum", "Spectrum", [9, 16, 22, 14, 19, 11, 6].map((hh, i) => `<rect x="${6 + i * 5.4}" y="${30 - hh}" width="3.2" height="${hh}" rx="1.6" fill="currentColor"/>`).join("")],
+  ["meters", "Meters", '<rect x="2.5" y="8" width="20" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="25.5" y="8" width="20" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.6 19.4a12 12 0 0 1 13.8 0M28.6 19.4a12 12 0 0 1 13.8 0" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M12.5 24.5l3.6-9.4M35.5 24.5l-2.2-9.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'],
+  ["scope", "Oscilloscope", '<rect x="3.5" y="5.5" width="41" height="25" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 18C10.5 10 13 10 15.5 18S20.5 26 23 18 28 10 30.5 18 35.5 26 40 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'],
+  ["ring", "Ring", '<circle cx="24" cy="18" r="6.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="24" cy="18" r="1.5" fill="currentColor"/><path d="' +
+    [6, 3.5, 5, 2.5, 4, 3, 5, 2.5, 6, 2.5, 5, 3, 4, 2.5, 5, 3.5].map((l, i) => { const a = -Math.PI / 2 + i * Math.PI / 8, c = Math.cos(a), s = Math.sin(a); return `M${(24 + c * 9.5).toFixed(2)} ${(18 + s * 9.5).toFixed(2)}L${(24 + c * (9.5 + l)).toFixed(2)} ${(18 + s * (9.5 + l)).toFixed(2)}`; }).join("") +
+    '" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>'],
+  ["particles", "Particles", [[10, 20, 1.6], [14, 12, 2.2], [19, 25, 1.4], [22, 8.5, 1.2], [24, 17, 2.6], [28.5, 26, 1.8], [31, 11, 1.6], [35, 19, 2.2], [38, 27, 1.2], [16, 30, 1], [33, 5.5, 1], [41, 13.5, 1.3], [7, 13, 1.1]]
+    .map(([cx, cy, r]) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="currentColor"/>`).join("")],
+  ["colours", "Colours", '<circle cx="18" cy="15" r="9" fill="currentColor" opacity=".4"/><circle cx="30" cy="15.5" r="9" fill="currentColor" opacity=".4"/><circle cx="24" cy="23.5" r="9" fill="currentColor" opacity=".4"/>'],
+  ["own", "Your own", '<path d="M7 10h34M7 18h34M7 26h34" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="10" r="3.2" style="fill:var(--card)" stroke="currentColor" stroke-width="1.6"/><circle cx="31" cy="18" r="3.2" style="fill:var(--card)" stroke="currentColor" stroke-width="1.6"/><circle cx="22" cy="26" r="3.2" style="fill:var(--card)" stroke="currentColor" stroke-width="1.6"/>'],
+];
+const VisSheet = {
+  el: $("#visSheet"),
+  build() {
+    $("#visModes").insertAdjacentHTML("beforeend", VIS_TILES.map(([v, name, g]) =>
+      `<label class="vis-tile"><input type="radio" name="visMode" value="${v}"><svg viewBox="0 0 48 36" aria-hidden="true">${g}</svg><span>${name}</span></label>`).join(""));
+    $("#visSwatches").innerHTML = VIS_SWATCHES.map(([v, name]) =>
+      `<label title="${name}"><input type="radio" name="visColour" value="${v}" aria-label="${name}"><span style="--c:${v === "cover" ? "var(--vis-cover)" : v}">${v === "cover" ? '<img alt="" id="visSwCover">' : ""}</span></label>`).join("");
+  },
+  open() {
+    $("#visErr").hidden = true;
+    this.paint();
+    reveal(this.el, true);
+    this.el.querySelector('input[name="visMode"]:checked')?.focus({ preventScroll: true });
+  },
+  close() {
+    if (this.el.contains(document.activeElement) && NP.isOpen) $("#npVis").focus({ preventScroll: true });   // back where it was opened from
+    reveal(this.el, false, 260);
+  },
+  paint() {
+    const s = Vis.set;
+    for (const [name, v] of [["visMode", s.mode], ["visShape", s.own.shape], ["visColour", s.own.colour], ["visMotion", s.own.motion], ["visAmount", s.own.amount], ["visDeaf", s.deaf]]) {
+      const input = this.el.querySelector(`input[name="${name}"][value="${v}"]`);
+      if (input) input.checked = true;
+    }
+    $("#visOwn").hidden = s.mode !== "own";
+    $("#visCalm").hidden = !reduceMotion.matches;
+    this.el.style.setProperty("--vis-accent", accentOf(Vis.albumColor));
+    this.el.style.setProperty("--vis-cover", Vis.albumColor);
+    const cov = $("#visSwCover");
+    if (Vis.art) { if (cov.getAttribute("src") !== Vis.art) cov.src = Vis.art; cov.style.visibility = ""; } else { cov.removeAttribute("src"); cov.style.visibility = "hidden"; }
+  },
+};
+VisSheet.build();
+VisSheet.el.addEventListener("change", e => {
+  const t = e.target, s = Vis.set;
+  if (t.name === "visMode") s.mode = t.value;
+  else if (t.name === "visShape") s.own.shape = t.value;
+  else if (t.name === "visColour") s.own.colour = t.value;
+  else if (t.name === "visMotion") s.own.motion = t.value;
+  else if (t.name === "visAmount") s.own.amount = t.value;
+  else if (t.name === "visDeaf") { s.deaf = t.value; $("#visErr").hidden = true; }
+  else return;
+  haptic(6);
+  Vis.save(); Vis.cache = {}; Vis.parts = null;
+  if (s.mode !== "record" && Vis.source() === "tap") Tap.context();   // in the tap, so the browser lets it start
+  // choosing it again asks again; apply() asks as soon as it's needed (now, if Spotify is playing)
+  if (t.name === "visDeaf" && t.value === "mic" && Mic.state === "denied") Mic.state = "off";
+  VisSheet.paint();
+  Vis.apply();
+});
+$("#npVis").onclick = () => VisSheet.open();
+Vis.apply();
+
 
 /* ======================================================== speakers
    Music plays on the screen you're using. Your own music plays in this page, and so does Spotify
@@ -1995,13 +2782,14 @@ const Speakers = {
 $("#devRefresh").onclick = async () => { $("#deviceList").innerHTML = '<div class="hint">Looking for speakers…</div>'; await Speakers.fetch(); Speakers.renderSpotify(); };
 $("#devPick").onclick = () => Speakers.pickOutput();
 
-/* Phones: drag the speaker drawer down to put it away. It follows the finger; let go far enough, or
-   with a flick, and it goes, otherwise it settles back. Pulling it up meets more and more friction. */
-{
-  const panel = $("#deviceSheet .panel");
+/* Phones: drag a drawer (the speakers, the visualizer) down to put it away. It follows the finger; let
+   go far enough, or with a flick, and it goes, otherwise it settles back. Pulling it up meets more and
+   more friction. `from`: only a drag that starts there (a drawer whose insides scroll or take taps). */
+function drawerDrag(panel, close, from = null) {
   let y0 = null, dy = 0, t0 = 0, id = null;
   panel.addEventListener("pointerdown", e => {
     if (e.pointerType !== "touch" || y0 !== null || panel.scrollTop > 0 || !matchMedia("(max-width: 860px)").matches) return;
+    if (from && !e.target.closest(from)) return;
     y0 = e.clientY; dy = 0; t0 = performance.now(); id = e.pointerId;
   });
   panel.addEventListener("pointermove", e => {
@@ -2019,11 +2807,13 @@ $("#devPick").onclick = () => Speakers.pickOutput();
     if (y0 === null || e.pointerId !== id) return;
     const dragged = panel.classList.contains("dragging"), v = dy / Math.max(1, performance.now() - t0);
     y0 = null; panel.classList.remove("dragging"); panel.style.transform = "";
-    if (dragged && dy > 0 && (dy > panel.offsetHeight * 0.3 || v > 0.11)) Speakers.close();
+    if (dragged && dy > 0 && (dy > panel.offsetHeight * 0.3 || v > 0.11)) close();
   };
   panel.addEventListener("pointerup", end);
   panel.addEventListener("pointercancel", end);
 }
+drawerDrag($("#deviceSheet .panel"), () => Speakers.close());
+drawerDrag($("#visSheet .panel"), () => VisSheet.close(), ".vis-top");
 
 /* ======================================================== settings + status */
 
@@ -2359,7 +3149,7 @@ $("#sort").onchange = e => { S.sort = e.target.value; store.set("sort", S.sort);
 let searchT;
 $("#search").oninput = e => { clearTimeout(searchT); searchT = setTimeout(() => { S.search = e.target.value; render(); }, 120); };
 
-function closeSheets() { $$(".sheet").forEach(s => (s.id === "albumSheet" ? closeAlbum() : s.id === "deviceSheet" ? Speakers.close() : reveal(s, false))); }
+function closeSheets() { $$(".sheet").forEach(s => (s.id === "albumSheet" ? closeAlbum() : s.id === "deviceSheet" ? Speakers.close() : s.id === "visSheet" ? VisSheet.close() : reveal(s, false))); }
 document.addEventListener("click", e => { if (e.target.closest("[data-close]")) closeSheets(); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") { if ($$(".sheet").some(s => s.classList.contains("in"))) closeSheets(); else NP.close(); }
@@ -2391,6 +3181,7 @@ $("#wallBtn").onclick = () => setWall(!document.body.classList.contains("wallmod
 $("#room").addEventListener("click", e => { if (!e.target.closest(".spine")) peek(); });
 document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && document.body.classList.contains("wallmode")) setWall(false); });
 document.addEventListener("visibilitychange", async () => {
+  Vis.apply();   // hidden: nothing drawn, measured or listened to
   if (!document.hidden) {
     if (document.body.classList.contains("wallmode") && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {} }
     if (Player.mode === "spotify") Player.poll();

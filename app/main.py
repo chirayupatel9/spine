@@ -226,7 +226,7 @@ main{max-width:640px;margin:0 auto;padding:48px 24px 64px}
 h1{font-size:15px;font-weight:700;letter-spacing:.16em;margin:0 0 4px}
 h2{font-size:12px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.5);margin:32px 0 8px}
 p,li{color:rgba(255,255,255,.78)}ul{padding-left:20px}a{color:#f04f23}.date{color:rgba(255,255,255,.4);font-size:14px}</style></head><body><main>
-<h1>ALBUM VIEWER</h1><p class=date>Privacy · last updated November 2026</p>
+<h1>ALBUM VIEWER</h1><p class=date>Privacy · last updated December 2026</p>
 <p>Album Viewer is a personal music shelf that one person runs on their own server. It isn't a company,
 and it has no ads, analytics or trackers.</p>
 <h2>What it keeps, and why</h2>
@@ -238,6 +238,8 @@ and playlists on your shelf, and to play, pause and skip on your Spotify devices
 <li><b>If you connect YouTube:</b> see <a href="#youtube">YouTube</a> below.</li>
 <li><b>Your shelf:</b> the order you arrange it in and the albums you hide.</li>
 <li><b>Music on your computer or phone</b> stays there: the app reads it on your device and uploads nothing.</li>
+<li><b>The microphone, only if you turn it on:</b> a visualizer can listen to music playing in the room. The sound is
+measured on your device as it arrives and thrown away: it's never recorded, stored or sent anywhere.</li>
 </ul>
 <h2 id=youtube>YouTube</h2>
 <p>Album Viewer uses YouTube API Services. If you connect YouTube in Settings, you let it <b>see</b> your YouTube
