@@ -1,5 +1,6 @@
 """Releasing to Google Play (android/publish.py) and publishing the store listing
 (android/store/publish_listing.py), against a fake Google Play."""
+import hashlib
 import importlib.util
 import json
 import sys
@@ -32,6 +33,7 @@ class FakePlay:
         self.refuse_track = refuse_track
         self.draft_app = draft_app        # never published: outside internal testing, drafts only
         self.edits, self.committed, self.deleted, self.tracks, self.uploads = 0, [], [], {}, []
+        self.images = {}                  # the listing's graphics on Play: kind -> SHA-256 of each, in order
 
     def post(self, url, params=None, data=None, **kw):
         if url.endswith("/edits"):
@@ -45,8 +47,18 @@ class FakePlay:
             return Answer()
         if url.endswith("/bundles"):
             return Answer(headers={"Location": "https://upload.example/bundle"})
-        self.uploads.append(url.rsplit("/", 1)[1])   # a listing graphic
+        kind = url.rsplit("/", 1)[1]   # a listing graphic
+        self.uploads.append(kind)
+        self.images.setdefault(kind, []).append(hashlib.sha256(data).hexdigest())
         return Answer(body={"image": {}})
+
+    def get(self, url, **kw):
+        last = url.rsplit("/", 1)[1]
+        if "/tracks/" in url:
+            return Answer(body={"track": last, "releases": self.tracks.get(last, {}).get("releases", [])})
+        if last == "en-US":   # the listing's words
+            return Answer(body=self.tracks["en-US"]) if "en-US" in self.tracks else Answer(404, {"error": {"message": "Not found"}})
+        return Answer(body={"images": [{"sha256": h} for h in self.images.get(last, [])]})
 
     def put(self, url, json=None, data=None, **kw):
         if url == "https://upload.example/bundle":
@@ -61,6 +73,7 @@ class FakePlay:
 
     def delete(self, url, **kw):
         self.deleted.append(url)
+        self.images.pop(url.rsplit("/", 1)[1], None)
         return Answer()
 
 
@@ -98,6 +111,17 @@ def test_until_the_app_is_published_closed_testing_gets_a_draft_release(bundle):
     assert "roll the release out in Play Console" in publish._said(code, "dev.x", "alpha", "draft")
 
 
+def test_a_release_in_review_is_not_replaced_by_a_draft(bundle):
+    """While the app's first closed-testing release waits for Google's review, a new version's draft
+    would replace it (and take it out of the review): the track is left as it is."""
+    play = FakePlay(draft_app=True)
+    play.tracks["alpha"] = {"track": "alpha", "releases": [{"versionCodes": ["36"], "status": "completed"}]}
+    code, _ = publish.publish(play, "dev.x", bundle)
+    assert publish.promote(play, "dev.x", code, "alpha") == "kept"
+    assert play.tracks["alpha"]["releases"] == [{"versionCodes": ["36"], "status": "completed"}]
+    assert play.committed == ["e1"]
+
+
 def test_a_refused_release_leaves_play_as_it_was(bundle):
     play = FakePlay(refuse_track="alpha")
     code, _ = publish.publish(play, "dev.x", bundle)
@@ -113,10 +137,22 @@ def test_the_store_listing_is_published_from_the_repository():
     assert len(text["Short description"]) <= 80 and len(text["Full description"]) <= 4000
     assert "REVIEW_PASSWORD" not in text["Full description"]   # the reviewers' notes stay out of the listing
     play = FakePlay()
-    assert listing.publish_listing(play, "dev.x") is True
+    assert listing.publish_listing(play, "dev.x") == "out"
     assert play.tracks["en-US"]["title"] == "Album Viewer"
     assert play.uploads.count("phoneScreenshots") == 2 and play.uploads.count("tenInchScreenshots") == 2
     assert {"icon", "featureGraphic", "sevenInchScreenshots"} <= set(play.uploads)
     assert sum(u.endswith("/phoneScreenshots") for u in play.deleted) == 1   # what was there is replaced
     with pytest.raises(ValueError, match="Short description is 81"):
         listing.listing_text("## App name (30)\nX\n## Short description (80)\n" + "y" * 81 + "\n## Full description\nZ")
+
+
+def test_an_unchanged_listing_leaves_play_alone():
+    """Sending the same listing again would start a review for nothing: nothing is committed."""
+    play = FakePlay()
+    assert listing.publish_listing(play, "dev.x") == "out"
+    uploads, committed = len(play.uploads), list(play.committed)
+    assert listing.publish_listing(play, "dev.x") == "unchanged"
+    assert len(play.uploads) == uploads and play.committed == committed and play.deleted[-1].endswith("/edits/e2")
+    play.images["featureGraphic"] = ["something else"]   # one graphic differs: only that one goes up
+    assert listing.publish_listing(play, "dev.x") == "out"
+    assert play.uploads[uploads:] == ["featureGraphic"]

@@ -122,8 +122,22 @@ def promote(session, package: str, code: int, track: str, name: str | None = Non
     except PlayError as e:
         if DRAFT_APP not in str(e):
             raise
-    _edit(session, app, put("draft"))
+
+    def draft(edit):
+        # A draft would replace what the track holds: leave a release that's on its way (in Google's review).
+        there = _ok(session.get(f"{app}/edits/{edit}/tracks/{track}", timeout=60)).json().get("releases") or []
+        if any(r.get("status") != "draft" for r in there):
+            raise _Kept
+        put("draft")(edit)
+    try:
+        _edit(session, app, draft)
+    except _Kept:
+        return "kept"
     return "draft"
+
+
+class _Kept(Exception):
+    """The track holds a release on its way to testers; nothing is changed."""
 
 
 def main() -> int:
@@ -173,6 +187,9 @@ def _said(code: int, package: str, track: str, state: str) -> str:
     if state == "draft":
         return (f"Version {code} of {package} is a draft on the {track} track: the app hasn't been published yet, so "
                 "roll the release out in Play Console (the track's Edit release), then Send for review.")
+    if state == "kept":
+        return (f"Version {code} of {package} didn't go on the {track} track: the release there is still on its way "
+                "(in Google's review). Once it's out, the next version goes there as usual.")
     return (f"Version {code} of {package} is on the {track} track, waiting with other changes in Play Console: "
             "select Send for review in Publishing overview.")
 

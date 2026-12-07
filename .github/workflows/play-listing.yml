@@ -9,7 +9,8 @@ name: play-listing
 on:
   push:
     branches: [main]
-    paths: ["android/store/**", "android/store_icon.png", "android/publish.py", ".github/workflows/play-listing.yml"]
+    paths: ["android/store/listing.md", "android/store/feature-graphic.png", "android/store/screenshots/**",
+            "android/store_icon.png", "android/store/publish_listing.py", ".github/workflows/play-listing.yml"]
   workflow_dispatch:
 
 permissions:
